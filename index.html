@@ -421,6 +421,7 @@
       <div class="toolbar">
         <input id="searchInput" placeholder="Cari ara..." />
         <button id="newAccBtn" class="primary-btn">+ Yeni cari</button>
+        <button id="accListExcelBtn" title="Listelenen carilerin borç, alacak ve bakiye toplamları">📊 Cari listesi (Excel)</button>
       </div>
       <div style="display:flex; align-items:center; gap:12px; margin:-4px 0 12px; flex-wrap:wrap;">
         <label style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; cursor:pointer;"><input type="checkbox" id="hideZeroAcc" style="width:auto; margin:0;" /> Bakiyesi sıfır olanları gizle</label>
@@ -447,6 +448,12 @@
           <button id="editAccBtn">Düzenle</button>
           <button id="delAccBtn">Cariyi sil</button>
           <button id="addRemFromAccBtn">+ Hatırlatıcı ekle</button>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; font-size:12px; color:#5B6B82;">
+          <span>Döküm tarih aralığı (boş = tümü):</span>
+          <input type="date" id="accExcelFrom" title="Başlangıç tarihi" style="width:150px;" />
+          <input type="date" id="accExcelTo" title="Bitiş tarihi" style="width:150px;" />
+          <button id="accExcelBtn">📊 Excel dökümü al</button>
         </div>
       </div>
 
@@ -1728,6 +1735,94 @@ function balanceOf(id) {
   return txs.reduce((s, t) => s + (Number(t.debit)||0) - (Number(t.credit)||0), 0);
 }
 
+// ---- Cari döküm (Excel) ----
+const accTypeName = (t) => t === 'musteri' ? 'Müşteri' : (t === 'tedarikci' ? 'Tedarikçi' : (t === 'sofor' ? 'Şoför' : 'Ortak'));
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100 || 0;
+
+function writeCariExcel(rows, widths, sheetName, fileName) {
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = widths.map(wch => ({ wch }));
+  Object.keys(ws).forEach(k => { if (k[0] !== '!' && ws[k].t === 'n') ws[k].z = '#,##0.00'; });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, sheetName);
+  XLSX.writeFile(wb, fileName);
+}
+
+// Seçili carinin hareket dökümü (eskiden yeniye, yürüyen bakiyeli)
+function exportAccountExcel() {
+  const acc = data.accounts.find(a => a.id === currentAccId);
+  if (!acc) return;
+  const from = document.getElementById('accExcelFrom').value;
+  const to = document.getElementById('accExcelTo').value;
+  if (from && to && from > to) { alert('Başlangıç tarihi bitiş tarihinden sonra olamaz.'); return; }
+  const all = (data.transactions[acc.id] || []).slice();
+  ensureTxOrders(all);
+  all.sort((a, b) => a.order - b.order);
+  const opening = all.filter(t => from && t.date < from).reduce((s, t) => s + (Number(t.debit) || 0) - (Number(t.credit) || 0), 0);
+  const txs = all.filter(t => (!from || t.date >= from) && (!to || t.date <= to));
+  if (!txs.length && Math.abs(opening) < 0.005) { alert('Seçilen tarih aralığında hareket yok.'); return; }
+
+  const isDriver = acc.type === 'sofor';
+  const head = ['Tarih', docNoLabel(isDriver), 'Açıklama', ...(isDriver ? ['Plaka', 'Tür'] : []), 'Ödeme Şekli', 'Son Ödeme Günü', 'Borç', 'Alacak', 'Bakiye', 'Durum'];
+  const blanks = (n) => Array(n).fill('');
+  const textCols = head.length - 4; // Borç sütunundan önceki sütun sayısı
+  let running = opening, totalDebit = 0, totalCredit = 0;
+  const body = txs.map(t => {
+    const debit = Number(t.debit) || 0, credit = Number(t.credit) || 0;
+    running += debit - credit; totalDebit += debit; totalCredit += credit;
+    return [fmtDate(t.date), t.irsaliyeNo || '', t.desc || '', ...(isDriver ? [t.vehiclePlate || '', t.txType || ''] : []),
+      t.paymentMethod || '', t.dueDate ? fmtDate(t.dueDate) : '',
+      debit ? round2(debit) : '', credit ? round2(credit) : '', round2(running), balLabel(round2(running))];
+  });
+  const rows = [
+    ['Cari Hesap Dökümü'],
+    ['Cari', acc.name],
+    ['Cari türü', accTypeName(acc.type)],
+    ['Tarih aralığı', (from || to) ? (from ? fmtDate(from) : 'Başlangıç') + ' - ' + (to ? fmtDate(to) : 'Son kayıt') : 'Tüm hareketler'],
+    ['Döküm tarihi', fmtDate(todayStr())],
+    [],
+    head,
+    ...(from ? [['', '', 'Devreden bakiye', ...blanks(textCols - 3), '', '', round2(opening), balLabel(round2(opening))]] : []),
+    ...body,
+    ['', '', 'TOPLAM', ...blanks(textCols - 3), round2(totalDebit), round2(totalCredit), round2(running), balLabel(round2(running))]
+  ];
+  const widths = [14, 18, 40, ...(isDriver ? [12, 12] : []), 16, 16, 14, 14, 16, 10];
+  const safeName = acc.name.replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  writeCariExcel(rows, widths, 'Cari Döküm', 'cari-dokum-' + safeName + '-' + todayStr() + '.xlsx');
+}
+
+// Ekrandaki sekme ve aramaya göre carilerin toplam listesi
+function exportAccountListExcel() {
+  const q = (document.getElementById('searchInput').value || '').toLowerCase();
+  const hideZero = document.getElementById('hideZeroAcc').checked;
+  const accs = data.accounts
+    .filter(a => a.name.toLowerCase().includes(q) || (a.note || '').toLowerCase().includes(q))
+    .filter(a => activeTab === 'hepsi' || a.type === activeTab)
+    .filter(a => !hideZero || Math.abs(balanceOf(a.id)) >= 0.005)
+    .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  if (!accs.length) { alert('Dökümü alınacak cari yok.'); return; }
+  let sumDebit = 0, sumCredit = 0;
+  const body = accs.map(a => {
+    const txs = data.transactions[a.id] || [];
+    const debit = txs.reduce((s, t) => s + (Number(t.debit) || 0), 0);
+    const credit = txs.reduce((s, t) => s + (Number(t.credit) || 0), 0);
+    sumDebit += debit; sumCredit += credit;
+    const bal = round2(debit - credit);
+    return [a.name, accTypeName(a.type), round2(debit), round2(credit), bal, balLabel(bal)];
+  });
+  const total = round2(sumDebit - sumCredit);
+  const rows = [
+    ['Cari Listesi - ' + fmtDate(todayStr())],
+    [],
+    ['Cari', 'Tür', 'Toplam Borç', 'Toplam Alacak', 'Bakiye', 'Durum'],
+    ...body,
+    ['TOPLAM', '', round2(sumDebit), round2(sumCredit), total, balLabel(total)]
+  ];
+  writeCariExcel(rows, [36, 14, 16, 16, 16, 10], 'Cari Listesi', 'cari-listesi-' + todayStr() + '.xlsx');
+}
+document.getElementById('accExcelBtn').addEventListener('click', exportAccountExcel);
+document.getElementById('accListExcelBtn').addEventListener('click', exportAccountListExcel);
+
 function escapeHtml(s) {
   const d = document.createElement('div');
   d.textContent = s;
@@ -2685,6 +2780,8 @@ function openDetail(id) {
     else if (document.getElementById('detailView').style.display === 'none') listScrollY = null;
   }
   currentAccId = id;
+  document.getElementById('accExcelFrom').value = '';
+  document.getElementById('accExcelTo').value = '';
   collapsedMonths = new Set();
   collapseMonthsOnNextRender = true;
   const acc = data.accounts.find(a => a.id === id);
