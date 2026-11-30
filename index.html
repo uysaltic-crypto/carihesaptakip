@@ -3290,15 +3290,21 @@ function computeFuelComparisonRows(selectedIds, dateFrom, dateTo) {
     const veh = data.vehicles.find(v => v.id === vid);
     const fullSeries = data.fuelLogs.filter(l => l.vehicleId === vid && l.km).slice().sort((a,b) => (a.km||0) - (b.km||0));
     const perEntryValues = [];
+    const monthValues = {}; // 'YYYY-AA' -> o aydaki 1 km'de yakıt değerleri
     for (let i = 1; i < fullSeries.length; i++) {
       const entry = fullSeries[i];
       const inRange = (!dateFrom || entry.date >= dateFrom) && (!dateTo || entry.date <= dateTo);
       if (!inRange) continue;
       const segKm = entry.km - fullSeries[i-1].km;
-      if (segKm > 0 && entry.liters) perEntryValues.push(Number((entry.liters / segKm).toFixed(3)));
+      if (segKm > 0 && entry.liters) {
+        const val = Number((entry.liters / segKm).toFixed(3));
+        perEntryValues.push(val);
+        const month = (entry.date || '').slice(0, 7);
+        if (month) (monthValues[month] = monthValues[month] || []).push(val);
+      }
     }
     const avg = perEntryValues.length ? perEntryValues.reduce((s,v) => s+v, 0) / perEntryValues.length : null;
-    return { name: veh ? veh.name : '', values: perEntryValues, avg };
+    return { name: veh ? veh.name : '', values: perEntryValues, avg, monthValues };
   }).filter(r => r.values.length > 0).sort((a,b) => (b.avg||0) - (a.avg||0));
 
   const titleParts = ["1 km'de yakıt tüketimi karşılaştırması (en çok yakandan en aza)"];
@@ -3379,12 +3385,38 @@ document.getElementById('excelModalDownloadPdf').addEventListener('click', () =>
     return `<tr>${cells}</tr>`;
   }).join('');
 
+  // Aylık ortalama tablosu: satırda araç, sütunda ay. Sayfaya sığması için 12 ayda bir yeni tablo.
+  const months = Array.from(new Set(summaryRows.flatMap(r => Object.keys(r.monthValues)))).sort();
+  const monthLabel = (m) => new Date(Number(m.slice(0,4)), Number(m.slice(5,7)) - 1, 1)
+    .toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
+  let monthlyHtml = '';
+  for (let start = 0; start < months.length; start += 12) {
+    const part = months.slice(start, start + 12);
+    const rowsHtml = summaryRows.map(r => {
+      const cells = part.map(m => {
+        const vals = r.monthValues[m];
+        return vals ? `<td>${numCol(vals.reduce((s,v) => s+v, 0) / vals.length)}</td>` : '<td>—</td>';
+      }).join('');
+      return `<tr><td class="plate">${escapeHtml(r.name)}</td>${cells}</tr>`;
+    }).join('');
+    monthlyHtml += `<table class="monthly">
+      <thead><tr><th>Araç</th>${part.map(m => `<th>${escapeHtml(monthLabel(m))}</th>`).join('')}</tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>`;
+  }
+
   const printWindow = window.open('', '_blank');
   printWindow.document.write(`<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8">
     <title>${escapeHtml(title)}</title>
     <style>
       body { font-family: Arial, Helvetica, sans-serif; padding: 14px; color: #1B2028; }
       h1 { font-size: 12px; margin: 0 0 10px; }
+      h2 { font-size: 12px; margin: 16px 0 8px; break-after: avoid; }
+      table.monthly { margin-bottom: 10px; }
+      table.monthly th, table.monthly td { width: 62px; font-size: 9px; }
+      table.monthly th:first-child, table.monthly td.plate { width: 66px; }
+      tr { break-inside: avoid; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       table { border-collapse: collapse; width: auto; table-layout: fixed; }
       th, td {
         border: 1px solid #999; padding: 2px 3px; font-size: 9px; text-align: center;
@@ -3403,6 +3435,7 @@ document.getElementById('excelModalDownloadPdf').addEventListener('click', () =>
       <thead><tr>${headerCells.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
       <tbody>${bodyRowsHtml}</tbody>
     </table>
+    ${monthlyHtml ? `<h2>Araçların aylık yakıt ortalaması (1 km'de litre)</h2>${monthlyHtml}` : ''}
     <script>window.onload = () => { window.print(); };<\/script>
   </body></html>`);
   printWindow.document.close();
@@ -6923,11 +6956,26 @@ function taxEntryMatchesSearch(e, q) {
   const vat = e.amount * (e.vatRate / 100);
   const hay = [
     e.desc, e.irsaliyeNo, acc ? acc.name : '', TAX_TYPE_LABELS[e.type],
-    e.date, fmtDate(e.date), String(e.amount), String(e.vatRate),
+    e.date, fmtDate(e.date), taxPayDateOf(e) ? fmtDate(taxPayDateOf(e)) : '', String(e.amount), String(e.vatRate),
     fmt(e.amount), fmt(e.amount + vat)
   ].join(' ').toLocaleLowerCase('tr');
   return q.split(/\s+/).filter(Boolean).every(w => hay.includes(w));
 }
+
+// Faturanın ödeme tarihi: elle girilen tarih; girilmemişse Kasa/Banka'daki son ödeme (tahsilat) tarihi.
+function taxPayDateOf(e) {
+  if (e.payDate) return e.payDate;
+  const dates = invPaymentsOf({ taxEntryId: e.id, txId: e.fromTxId || null }).map(k => k.date).filter(Boolean).sort();
+  return dates.length ? dates[dates.length - 1] : '';
+}
+document.getElementById('taxList').addEventListener('change', (ev) => {
+  const inp = ev.target.closest('.taxPayDateInput');
+  if (!inp) return;
+  const entry = (data.taxEntries || []).find(x => x.id === inp.dataset.id);
+  if (!entry) return;
+  entry.payDate = inp.value || null;
+  save();
+});
 
 function renderTaxEntryRow(e) {
   const vatAmount = e.amount * (e.vatRate / 100);
@@ -6948,6 +6996,8 @@ function renderTaxEntryRow(e) {
   const printedBadge = e.printedAt
     ? ` <span style="color:#5B6B82; font-weight:600;">🖨 Yazdırıldı (${fmtDate(e.printedAt.slice(0, 10))})</span>` : '';
   const selChk = `<input type="checkbox" class="taxSelChk" data-id="${e.id}" ${taxPrintSel.has(e.id) ? 'checked' : ''} title="Toplu yazdırma / silme için seç" style="flex:none; width:auto; margin:0 10px 0 0; cursor:pointer;" />`;
+  const payDateInput = `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#5B6B82; white-space:nowrap;">Ödeme tarihi
+      <input type="date" class="taxPayDateInput" data-id="${e.id}" value="${escapeHtml(taxPayDateOf(e))}" style="width:140px; padding:5px 6px; font-size:12px;" /></label>`;
   return `<div class="rem-row">
     <div class="rem-left" style="align-items:center;">
       ${selChk}
@@ -6958,7 +7008,8 @@ function renderTaxEntryRow(e) {
         </p>
       </div>
     </div>
-    <div class="rem-actions">
+    <div class="rem-actions" style="flex-wrap:wrap; align-items:center;">
+      ${payDateInput}
       ${e.printedAt ? `<button class="taxUnprintBtn" data-id="${e.id}" title="Yazdırıldı işaretini kaldır">↩ Yazdırılmadı yap</button>` : ''}${e.docKey ? `<button class="viewInvDocBtn" data-key="${escapeHtml(e.docKey)}">🧾 Faturayı göster</button>` : ''}${actions}
     </div>
   </div>`;
@@ -7333,11 +7384,11 @@ document.getElementById('taxExcelBtn').addEventListener('click', () => {
   const groups = computeTaxMonthlyGroups();
   if (groups.length === 0) { alert('Excel raporu için henüz kayıt yok.'); return; }
 
-  const detailRows = [['Ay', 'Tarih', 'Tür', 'Açıklama', 'Fatura No', 'Tutar (KDV Hariç)', 'KDV Oranı (%)', 'KDV Tutarı', 'Toplam (KDV Dahil)']];
+  const detailRows = [['Ay', 'Tarih', 'Tür', 'Açıklama', 'Fatura No', 'Tutar (KDV Hariç)', 'KDV Oranı (%)', 'KDV Tutarı', 'Toplam (KDV Dahil)', 'Ödeme Tarihi']];
   groups.slice().sort((a, b) => a.monthKey.localeCompare(b.monthKey)).forEach(g => {
     g.items.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(e => {
       const vatAmount = e.amount * (e.vatRate / 100);
-      detailRows.push([monthLabelOf(g.monthKey), fmtDate(e.date), TAX_TYPE_LABELS[e.type], e.desc || '', e.irsaliyeNo || '', e.amount, e.vatRate, Number(vatAmount.toFixed(2)), Number((e.amount + vatAmount).toFixed(2))]);
+      detailRows.push([monthLabelOf(g.monthKey), fmtDate(e.date), TAX_TYPE_LABELS[e.type], e.desc || '', e.irsaliyeNo || '', e.amount, e.vatRate, Number(vatAmount.toFixed(2)), Number((e.amount + vatAmount).toFixed(2)), taxPayDateOf(e) ? fmtDate(taxPayDateOf(e)) : '']);
     });
   });
 
@@ -7348,7 +7399,7 @@ document.getElementById('taxExcelBtn').addEventListener('click', () => {
 
   const wb = XLSX.utils.book_new();
   const wsDetail = XLSX.utils.aoa_to_sheet(detailRows);
-  wsDetail['!cols'] = [{ wch: 14 }, { wch: 12 }, { wch: 16 }, { wch: 30 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 16 }];
+  wsDetail['!cols'] = [{ wch: 14 }, { wch: 12 }, { wch: 16 }, { wch: 30 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 14 }];
   XLSX.utils.book_append_sheet(wb, wsDetail, 'Kayıt Detayı');
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
   wsSummary['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 20 }, { wch: 20 }, { wch: 20 }];
