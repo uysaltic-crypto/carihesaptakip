@@ -2126,13 +2126,31 @@ function driverVirtualReminders() {
   return out;
 }
 
+// Vergi Takibi'nde elle ödeme tarihi girilen faturalar. Kasa/Banka'dan tamamı ödenen (tahsil edilen)
+// faturalar listeden düşer. "Tamamlandı" işareti o tarih için geçerlidir; tarih değişirse yeniden hatırlatılır.
+function taxVirtualReminders() {
+  const out = [];
+  (data.taxEntries || []).forEach(e => {
+    if (!e.payDate) return;
+    const total = e.amount * (1 + (e.vatRate || 0) / 100);
+    const paid = invPaidSum(invPaymentsOf({ taxEntryId: e.id, txId: e.fromTxId || null }));
+    const remaining = Number((total - paid).toFixed(2));
+    if (remaining <= 0.005) return;
+    const label = e.type === 'satis' ? 'Satış faturası tahsilatı' : (e.type === 'alis' ? 'Alış faturası ödemesi' : 'Masraf ödemesi');
+    out.push({ id: 'vtax_' + e.id, date: e.payDate, desc: `${label}${e.irsaliyeNo ? ' — Fatura no: ' + e.irsaliyeNo : ''}${e.desc ? ' — ' + e.desc : ''}`,
+      amount: remaining, accountId: e.fromAccountId || e.accountId || null, taxEntryId: e.id, isTax: true, virtual: true, done: e.payDone === e.payDate });
+  });
+  return out;
+}
+
 function overdueOrTodayReminders() {
   const t = todayStr();
   const real = data.reminders.filter(r => !r.done && r.date <= t);
   const virt = vehicleVirtualReminders().filter(r => r.date <= t);
   const virtDrv = driverVirtualReminders().filter(r => r.date <= t);
   const virtChq = chequeVirtualReminders().filter(r => r.date <= t);
-  return real.concat(virt).concat(virtDrv).concat(virtChq);
+  const virtTax = taxVirtualReminders().filter(r => !r.done && r.date <= t);
+  return real.concat(virt).concat(virtDrv).concat(virtChq).concat(virtTax);
 }
 
 function updateRemBadge() {
@@ -2166,7 +2184,7 @@ function renderReminders() {
   cutoff.setDate(cutoff.getDate() + 45);
   const cutoffStr = cutoff.toISOString().slice(0, 10);
   const showDone = document.getElementById('remShowDone').checked;
-  const rems = data.reminders.concat(vehicleVirtualReminders()).concat(driverVirtualReminders()).concat(chequeVirtualReminders())
+  const rems = data.reminders.concat(vehicleVirtualReminders()).concat(driverVirtualReminders()).concat(chequeVirtualReminders()).concat(taxVirtualReminders())
     .filter(r => r.date <= cutoffStr)
     .filter(r => showDone || !r.done)
     .slice().sort((a,b) => a.date.localeCompare(b.date));
@@ -2190,6 +2208,8 @@ function renderReminders() {
           ? `<button class="editMaintFromRemBtn" data-id="${r.maintId}">Düzenle</button>`
           : r.maintId
           ? `<button class="doneMaintFromRemBtn" data-id="${r.maintId}">Yapıldı</button><button class="editMaintFromRemBtn" data-id="${r.maintId}">Düzenle</button>`
+          : r.isTax
+          ? `<button class="doneTaxFromRemBtn" data-id="${r.taxEntryId}">${r.done ? 'Geri al' : 'Tamamlandı'}</button><button class="openTaxFromRemBtn" data-id="${r.taxEntryId}">Faturayı aç</button>`
           : r.isCheque
           ? `<button class="openChqFromRemBtn" data-id="${r.chequeId}">Çekler'e git</button>`
           : r.isDriver
@@ -2198,7 +2218,7 @@ function renderReminders() {
       : `<button class="editRemBtn" data-id="${r.id}">Düzenle</button><button class="delRemBtn" data-id="${r.id}">Sil</button>`;
     return `<div class="rem-row ${isToday ? 'today' : (overdue ? 'overdue' : '')} ${r.done ? 'done' : ''}">
       <div class="rem-left">
-        ${r.virtual ? `<span style="width:16px; text-align:center;">${r.isCheque ? '🧾' : (r.isDriver ? '👤' : (r.maintId ? '🔧' : '🚗'))}</span>` : `<input type="checkbox" class="remCheck" data-id="${r.id}" ${r.done ? 'checked' : ''} />`}
+        ${r.virtual ? `<span style="width:16px; text-align:center;">${r.isTax ? '💳' : r.isCheque ? '🧾' : (r.isDriver ? '👤' : (r.maintId ? '🔧' : '🚗'))}</span>` : `<input type="checkbox" class="remCheck" data-id="${r.id}" ${r.done ? 'checked' : ''} />`}
         <div>
           <span class="rem-date" style="${isToday ? 'color:#1D5FD0; font-weight:700;' : (dueSoon ? 'color:#C43D33; font-weight:700;' : '')}">${r.kmBased ? 'KM' : fmtDate(r.date)}</span>${isToday ? '<span class="todayBadge">BUGÜN</span>' : ''}
           <p class="rem-desc ${r.done ? 'done-text' : ''}" style="${isToday ? 'color:#0B2A63; font-weight:600;' : (dueSoon ? 'color:#C43D33;' : '')}">${escapeHtml(r.desc)}${(r.recurrence && r.recurrence !== 'none' && r.recurCount !== null && r.recurCount !== undefined) ? ` <span style="font-weight:400; color:#8B99AD; font-size:11.5px;">(kalan tekrar: ${r.recurCount})</span>` : ''}${acc ? `<span class="rem-acc" style="${dueSoon ? 'color:#C43D33;' : ''}">${escapeHtml(acc.name)}</span>` : ''}</p>
@@ -2271,6 +2291,21 @@ function nextRecurDate(dateStr, recurrence) {
     btn.addEventListener('click', () => {
       document.querySelector('.navBtn[data-view="araclar"]').click();
       openVehEdit(btn.dataset.id);
+    });
+  });
+  list.querySelectorAll('.doneTaxFromRemBtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const e = (data.taxEntries || []).find(x => x.id === btn.dataset.id);
+      if (!e) return;
+      e.payDone = e.payDone === e.payDate ? null : e.payDate;
+      save();
+      renderReminders();
+    });
+  });
+  list.querySelectorAll('.openTaxFromRemBtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelector('.navBtn[data-view="vergitakibi"]').click();
+      openTaxEntryEdit(btn.dataset.id);
     });
   });
   list.querySelectorAll('.editDrvFromRemBtn').forEach(btn => {
@@ -3549,7 +3584,7 @@ document.getElementById('tripSort').addEventListener('change', () => {
 });
 
 document.getElementById('remExcelBtn').addEventListener('click', () => {
-  const rems = data.reminders.concat(vehicleVirtualReminders()).concat(driverVirtualReminders()).concat(chequeVirtualReminders()).slice().sort((a,b) => a.date.localeCompare(b.date));
+  const rems = data.reminders.concat(vehicleVirtualReminders()).concat(driverVirtualReminders()).concat(chequeVirtualReminders()).concat(taxVirtualReminders()).slice().sort((a,b) => a.date.localeCompare(b.date));
   if (rems.length === 0) { alert('Dökümü alınacak hatırlatıcı yok.'); return; }
   const rows = [['Tarih', 'Açıklama', 'Cari', 'Tutar (TL)', 'Tür', 'Tekrar', 'Durum']];
   const recurLabels = { none: 'Tekrarlamıyor', weekly: 'Her hafta', monthly: 'Her ay', yearly: 'Her yıl' };
@@ -3557,7 +3592,8 @@ document.getElementById('remExcelBtn').addEventListener('click', () => {
   rems.forEach(r => {
     const acc = r.accountId ? data.accounts.find(a => a.id === r.accountId) : null;
     let durum;
-    if (r.virtual) durum = 'Bilgi (araç/şoför tarihi)';
+    if (r.isTax) durum = r.done ? 'Tamamlandı' : 'Bekliyor';
+    else if (r.virtual) durum = 'Bilgi (araç/şoför tarihi)';
     else durum = r.done ? 'Tamamlandı' : 'Bekliyor';
     rows.push([
       r.kmBased ? 'KM' : fmtDate(r.date),
@@ -7072,6 +7108,8 @@ document.getElementById('taxList').addEventListener('change', (ev) => {
   if (!entry) return;
   entry.payDate = inp.value || null;
   save();
+  updateRemBadge();
+  updateAlertBanner();
 });
 
 function renderTaxEntryRow(e) {
