@@ -50,7 +50,7 @@
     padding: 24px;
     -webkit-font-smoothing: antialiased;
   }
-  .container { max-width: 900px; margin: 0 auto; }
+  .container { max-width: 1180px; margin: 0 auto; }
   h1 {
     font-family: var(--font-display); font-size: 24px; font-weight: 700;
     letter-spacing: -0.01em; margin: 0 0 20px;
@@ -175,6 +175,13 @@
     padding: 12px 14px; border-bottom: 1px solid var(--line-soft); background: var(--surface); gap: 10px;
   }
   .rem-row.overdue { background: var(--accent-soft); }
+  /* Çekler */
+  .chqFld { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: #5B6B82; font-weight: 600; min-width: 0; }
+  .chqFld input, .chqFld select { width: 100%; }
+  .chqTab { padding: 8px 16px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-size: 14px; font-weight: 500; }
+  .chqTab.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .chqSpan2 { grid-column: span 2; }
+  @media (max-width: 720px) { .chqSpan2 { grid-column: auto; } }
   /* Bugünün yapılacakları: gecikmişlerden ayrı, mavi vurgu */
   .rem-row.today { background: #E3EEFD; box-shadow: inset 4px 0 0 #2F6FE0; }
   .todayBadge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #2F6FE0; color: #fff; font-size: 10.5px; font-weight: 700; letter-spacing: .3px; vertical-align: middle; }
@@ -383,6 +390,7 @@
       <button class="navBtn" data-view="hatirlaticilar">Hatırlatıcılar<span class="badge" id="remBadge" style="display:none;"></span></button>
       <button class="navBtn" data-view="irsaliyekontrol">İrsaliye Kontrolü<span class="badge" id="irsKontrolBadge" style="display:none;"></span></button>
       <button class="navBtn" data-view="kasa">Kasa</button>
+      <button class="navBtn" data-view="cek">Çekler</button>
     </div>
     <div class="nav-row">
       <button class="navBtn" data-view="irsaliye">İrsaliye Takip</button>
@@ -413,6 +421,10 @@
       <div class="toolbar">
         <input id="searchInput" placeholder="Cari ara..." />
         <button id="newAccBtn" class="primary-btn">+ Yeni cari</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:12px; margin:-4px 0 12px; flex-wrap:wrap;">
+        <label style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; cursor:pointer;"><input type="checkbox" id="hideZeroAcc" style="width:auto; margin:0;" /> Bakiyesi sıfır olanları gizle</label>
+        <span id="hideZeroInfo" style="font-size:11.5px; color:#8B99AD;"></span>
       </div>
       <div class="summary" id="summaryCards"></div>
       <div class="list-wrap" id="accList"></div>
@@ -770,6 +782,25 @@
       </span>
     </div>
     <div class="list-wrap" id="taxList"></div>
+  </div>
+
+  <div id="cekView" style="display:none;">
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin:0 0 14px;">
+      <button type="button" class="chqTab active" data-k="hepsi">Tümü</button>
+      <button type="button" class="chqTab" data-k="alinan">Alınan çekler</button>
+      <button type="button" class="chqTab" data-k="kesilen">Kesilen çekler</button>
+    </div>
+    <div class="summary" id="chqSummary"></div>
+    <p style="font-weight:600; font-size:15px; margin:14px 0 8px;">Çek ekle</p>
+    <div id="chqFormFields" style="display:grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap:8px; align-items:end;"></div>
+    <div style="margin:8px 0 14px;"><button type="button" id="chqAddBtn" class="primary-btn">+ Çeki ekle</button></div>
+    <datalist id="chqAccDl"></datalist>
+    <p style="font-size:12px; color:#5B6B82; margin:0 0 12px;"><b>Alınan çek</b> müşteriden aldığınız çektir; cariye <b>alacak</b> (borcunu düşürür) olarak işlenir. <b>Kesilen çek</b> tedarikçiye verdiğiniz çektir; cariye <b>borç</b> (ödeme) olarak işlenir. Karşılıksız / iade / iptal durumunda cariye işlenen tutar geri alınır.</p>
+    <div class="toolbar">
+      <select id="chqStatusFilter" style="max-width:200px;"><option value="acik">Açık olanlar</option><option value="kapali">Kapanmışlar</option><option value="tumu">Tümü</option></select>
+      <input id="chqSearch" placeholder="Çek ara (no, banka, cari, tutar, tarih...)" />
+    </div>
+    <div class="list-wrap" id="chqList"></div>
   </div>
 
   <div id="kasaView" style="display:none;">
@@ -1938,6 +1969,7 @@ document.querySelectorAll('.navBtn').forEach(b => {
     document.getElementById('hareketkontrolView').style.display = activeView === 'hareketkontrol' ? 'block' : 'none';
     document.getElementById('vergitakibiView').style.display = activeView === 'vergitakibi' ? 'block' : 'none';
     document.getElementById('kasaView').style.display = activeView === 'kasa' ? 'block' : 'none';
+    document.getElementById('cekView').style.display = activeView === 'cek' ? 'block' : 'none';
     if (activeView === 'hatirlaticilar') renderReminders();
     if (activeView === 'araclar') renderVehicles();
     if (activeView === 'bakim') renderMaintenance();
@@ -1951,6 +1983,7 @@ document.querySelectorAll('.navBtn').forEach(b => {
     if (activeView === 'hareketkontrol') renderHareketKontrol();
     if (activeView === 'vergitakibi') renderVergiTakibi();
     if (activeView === 'kasa') renderKasa();
+    if (activeView === 'cek') renderCheques();
   });
 });
 
@@ -2003,7 +2036,8 @@ function overdueOrTodayReminders() {
   const real = data.reminders.filter(r => !r.done && r.date <= t);
   const virt = vehicleVirtualReminders().filter(r => r.date <= t);
   const virtDrv = driverVirtualReminders().filter(r => r.date <= t);
-  return real.concat(virt).concat(virtDrv);
+  const virtChq = chequeVirtualReminders().filter(r => r.date <= t);
+  return real.concat(virt).concat(virtDrv).concat(virtChq);
 }
 
 function updateRemBadge() {
@@ -2037,7 +2071,7 @@ function renderReminders() {
   cutoff.setDate(cutoff.getDate() + 45);
   const cutoffStr = cutoff.toISOString().slice(0, 10);
   const showDone = document.getElementById('remShowDone').checked;
-  const rems = data.reminders.concat(vehicleVirtualReminders()).concat(driverVirtualReminders())
+  const rems = data.reminders.concat(vehicleVirtualReminders()).concat(driverVirtualReminders()).concat(chequeVirtualReminders())
     .filter(r => r.date <= cutoffStr)
     .filter(r => showDone || !r.done)
     .slice().sort((a,b) => a.date.localeCompare(b.date));
@@ -2061,13 +2095,15 @@ function renderReminders() {
           ? `<button class="editMaintFromRemBtn" data-id="${r.maintId}">Düzenle</button>`
           : r.maintId
           ? `<button class="doneMaintFromRemBtn" data-id="${r.maintId}">Yapıldı</button><button class="editMaintFromRemBtn" data-id="${r.maintId}">Düzenle</button>`
+          : r.isCheque
+          ? `<button class="openChqFromRemBtn" data-id="${r.chequeId}">Çekler'e git</button>`
           : r.isDriver
           ? `<button class="editDrvFromRemBtn" data-id="${r.driverId}">Şoförü düzenle</button>`
           : `<button class="editVehFromRemBtn" data-id="${r.vehicleId}">Aracı düzenle</button>`)
       : `<button class="editRemBtn" data-id="${r.id}">Düzenle</button><button class="delRemBtn" data-id="${r.id}">Sil</button>`;
     return `<div class="rem-row ${isToday ? 'today' : (overdue ? 'overdue' : '')} ${r.done ? 'done' : ''}">
       <div class="rem-left">
-        ${r.virtual ? `<span style="width:16px; text-align:center;">${r.isDriver ? '👤' : (r.maintId ? '🔧' : '🚗')}</span>` : `<input type="checkbox" class="remCheck" data-id="${r.id}" ${r.done ? 'checked' : ''} />`}
+        ${r.virtual ? `<span style="width:16px; text-align:center;">${r.isCheque ? '🧾' : (r.isDriver ? '👤' : (r.maintId ? '🔧' : '🚗'))}</span>` : `<input type="checkbox" class="remCheck" data-id="${r.id}" ${r.done ? 'checked' : ''} />`}
         <div>
           <span class="rem-date" style="${isToday ? 'color:#1D5FD0; font-weight:700;' : (dueSoon ? 'color:#C43D33; font-weight:700;' : '')}">${r.kmBased ? 'KM' : fmtDate(r.date)}</span>${isToday ? '<span class="todayBadge">BUGÜN</span>' : ''}
           <p class="rem-desc ${r.done ? 'done-text' : ''}" style="${isToday ? 'color:#0B2A63; font-weight:600;' : (dueSoon ? 'color:#C43D33;' : '')}">${escapeHtml(r.desc)}${(r.recurrence && r.recurrence !== 'none' && r.recurCount !== null && r.recurCount !== undefined) ? ` <span style="font-weight:400; color:#8B99AD; font-size:11.5px;">(kalan tekrar: ${r.recurCount})</span>` : ''}${acc ? `<span class="rem-acc" style="${dueSoon ? 'color:#C43D33;' : ''}">${escapeHtml(acc.name)}</span>` : ''}</p>
@@ -2261,6 +2297,15 @@ function renderList() {
   let accs = data.accounts.filter(a => a.name.toLowerCase().includes(q) || (a.note || '').toLowerCase().includes(q));
   if (activeTab !== 'hepsi') accs = accs.filter(a => a.type === activeTab);
   accs = accs.slice().sort((a,b) => a.name.localeCompare(b.name, 'tr'));
+  const hideZeroEl = document.getElementById('hideZeroAcc');
+  let zeroHidden = 0;
+  if (hideZeroEl && hideZeroEl.checked) {
+    const before = accs.length;
+    accs = accs.filter(a => Math.abs(balanceOf(a.id)) >= 0.005);
+    zeroHidden = before - accs.length;
+  }
+  const hzInfo = document.getElementById('hideZeroInfo');
+  if (hzInfo) hzInfo.textContent = zeroHidden ? zeroHidden + ' cari gizli' : '';
 
   const scopeAccs = activeTab === 'hepsi' ? data.accounts : data.accounts.filter(a => a.type === activeTab);
   let totalReceivable = 0, totalPayable = 0;
@@ -2277,7 +2322,7 @@ function renderList() {
 
   const list = document.getElementById('accList');
   if (accs.length === 0) {
-    list.innerHTML = `<div class="empty">Kayıtlı cari yok. Yeni cari ekleyin.</div>`;
+    list.innerHTML = `<div class="empty">${zeroHidden ? 'Bakiyesi sıfırdan farklı cari yok.' : 'Kayıtlı cari yok. Yeni cari ekleyin.'}</div>`;
     return;
   }
   list.innerHTML = accs.map(a => {
@@ -3374,7 +3419,7 @@ document.getElementById('tripSort').addEventListener('change', () => {
 });
 
 document.getElementById('remExcelBtn').addEventListener('click', () => {
-  const rems = data.reminders.concat(vehicleVirtualReminders()).concat(driverVirtualReminders()).slice().sort((a,b) => a.date.localeCompare(b.date));
+  const rems = data.reminders.concat(vehicleVirtualReminders()).concat(driverVirtualReminders()).concat(chequeVirtualReminders()).slice().sort((a,b) => a.date.localeCompare(b.date));
   if (rems.length === 0) { alert('Dökümü alınacak hatırlatıcı yok.'); return; }
   const rows = [['Tarih', 'Açıklama', 'Cari', 'Tutar (TL)', 'Tür', 'Tekrar', 'Durum']];
   const recurLabels = { none: 'Tekrarlamıyor', weekly: 'Her hafta', monthly: 'Her ay', yearly: 'Her yıl' };
@@ -9445,6 +9490,312 @@ async function invCompactStore() {
   return { converted, removed };
 }
 setTimeout(() => { invCompactStore().then(r => { if (r && !r.skipped) console.log('Fatura deposu küçültüldü', r); }).catch(e => console.error('Fatura deposu küçültülemedi', e)); }, 5000);
+
+// ======================================================================
+// ÇEKLER: alınan çekler (portföy) ve kesilen (verilen) çekler
+// ======================================================================
+const CHQ_STATUS = {
+  alinan: [['portfoy', 'Portföyde'], ['tahsil', 'Tahsil edildi'], ['ciro', 'Ciro edildi'], ['karsiliksiz', 'Karşılıksız'], ['iade', 'İade edildi']],
+  kesilen: [['bekliyor', 'Ödenmedi'], ['odendi', 'Ödendi'], ['iptal', 'İptal / iade alındı']]
+};
+const CHQ_OPEN = new Set(['portfoy', 'bekliyor', 'karsiliksiz']);   // açık listede görünenler
+const CHQ_PENDING = new Set(['portfoy', 'bekliyor']);               // vadesi takip edilenler (hatırlatıcı)
+const CHQ_NO_CARI = new Set(['karsiliksiz', 'iade', 'iptal']);      // cariye işlenmemesi gereken durumlar
+let chqTab = 'hepsi', chqEditId = null, chqStatusId = null;
+
+function chqList() { if (!Array.isArray(data.cheques)) data.cheques = []; return data.cheques; }
+function chqStatusLabel(kind, st) { const f = (CHQ_STATUS[kind] || []).find(x => x[0] === st); return f ? f[1] : st; }
+function chqAccName(id) { const a = id ? data.accounts.find(x => x.id === id) : null; return a ? a.name : ''; }
+
+// Çeke bağlı cari hareketlerini yeniden kurar (önce eskileri siler)
+function chqSyncCari(ch) {
+  removeLinkedCariTx(ch.linkedTxId); ch.linkedTxId = null;
+  removeLinkedCariTx(ch.ciroTxId); ch.ciroTxId = null;
+  const alinan = ch.kind === 'alinan';
+  if (ch.accountId && ch.post !== false && !CHQ_NO_CARI.has(ch.status) && ch.amount > 0) {
+    if (!data.transactions[ch.accountId]) data.transactions[ch.accountId] = [];
+    const id = 'tx_chq_' + ch.id;
+    data.transactions[ch.accountId].push({
+      id, date: ch.issueDate || ch.dueDate,
+      desc: 'Çek ' + (alinan ? 'alındı' : 'verildi') + ': ' + (ch.no || '-') + (ch.bank ? ' (' + ch.bank + ')' : '') + ' · Vade ' + fmtDate(ch.dueDate),
+      debit: alinan ? 0 : ch.amount, credit: alinan ? ch.amount : 0, chequeId: ch.id
+    });
+    ch.linkedTxId = id;
+  }
+  // Alınan çek başka bir cariye ciro edildiyse: o carinin borcu düşer
+  if (alinan && ch.status === 'ciro' && ch.ciroAccountId && ch.amount > 0) {
+    if (!data.transactions[ch.ciroAccountId]) data.transactions[ch.ciroAccountId] = [];
+    const id = 'tx_chqc_' + ch.id;
+    data.transactions[ch.ciroAccountId].push({
+      id, date: ch.statusDate || todayStr(),
+      desc: 'Çek ciro edildi: ' + (ch.no || '-') + (ch.bank ? ' (' + ch.bank + ')' : '') + (ch.accountId ? ' · Keşideci/ilgili: ' + chqAccName(ch.accountId) : ''),
+      debit: ch.amount, credit: 0, chequeId: ch.id
+    });
+    ch.ciroTxId = id;
+  }
+}
+function chqAfterChange() {
+  save();
+  renderCheques();
+  try { renderList(); } catch (e) {}
+  try { if (currentAccId) refreshDetail(); } catch (e) {}
+  try { updateRemBadge(); updateAlertBanner(); } catch (e) {}
+}
+
+// Hatırlatıcılara: vadesi takip edilen (portföydeki / ödenmemiş) çekler
+function chequeVirtualReminders() {
+  return chqList().filter(c => CHQ_PENDING.has(c.status) && c.dueDate).map(c => ({
+    id: 'vchq_' + c.id, date: c.dueDate, virtual: true, isCheque: true, chequeId: c.id, amount: c.amount,
+    desc: 'Çek ' + (c.kind === 'alinan' ? '(alınan)' : '(kesilen)') + ' ' + (c.no || '') + (chqAccName(c.accountId) ? ' — ' + chqAccName(c.accountId) : '') + (c.bank ? ' · ' + c.bank : '')
+  }));
+}
+
+// ---- Form alanları (ekleme formu ve düzenleme penceresi aynı alanları kullanır) ----
+function chqFieldsHtml(p) {
+  return `
+    <label class="chqFld"><span>Tür</span><select id="${p}Kind"><option value="alinan">Alınan çek</option><option value="kesilen">Kesilen (verilen) çek</option></select></label>
+    <label class="chqFld"><span>Çek no</span><input type="text" id="${p}No" placeholder="Çek no" /></label>
+    <label class="chqFld"><span>Banka / şube</span><input type="text" id="${p}Bank" placeholder="Banka" /></label>
+    <label class="chqFld"><span>Alınış / veriliş tarihi</span><input type="date" id="${p}Issue" /></label>
+    <label class="chqFld"><span>Vade tarihi</span><input type="date" id="${p}Due" /></label>
+    <label class="chqFld"><span>Tutar</span><input type="number" step="0.01" id="${p}Amount" placeholder="Tutar" /></label>
+    <label class="chqFld chqSpan2"><span>İlgili cari</span><input type="text" id="${p}Acc" list="chqAccDl" placeholder="Cari ara..." autocomplete="off" /></label>
+    <label class="chqFld chqSpan2"><span>Açıklama</span><input type="text" id="${p}Desc" placeholder="Açıklama (opsiyonel)" /></label>
+    <label class="chqFld" style="justify-content:flex-end;"><span>&nbsp;</span><span style="display:flex; align-items:center; gap:6px; font-size:13px; color:#3A4657; min-height:38px;"><input type="checkbox" id="${p}Post" checked style="width:auto; margin:0;" /> Cariye işle</span></label>`;
+}
+function chqRead(p, excludeId) {
+  const g = id => document.getElementById(p + id);
+  const kind = g('Kind').value, no = g('No').value.trim(), bank = g('Bank').value.trim();
+  const issueDate = g('Issue').value, dueDate = g('Due').value, amount = parseFloat(g('Amount').value);
+  const accName = g('Acc').value.trim(), desc = g('Desc').value.trim(), post = g('Post').checked;
+  if (!dueDate) { alert('Vade tarihi gerekli.'); g('Due').focus(); return null; }
+  if (!(amount > 0)) { alert('Geçerli bir tutar girin.'); g('Amount').focus(); return null; }
+  let accountId = null;
+  if (accName) {
+    const a = data.accounts.find(x => x.name === accName);
+    if (!a) { alert('"' + accName + '" listede olmayan bir cari. Listeden seçin ya da alanı boş bırakın.'); g('Acc').focus(); return null; }
+    accountId = a.id;
+  }
+  if (no) {
+    const dup = chqList().find(c => c.id !== excludeId && c.kind === kind && c.no === no && (c.bank || '') === bank);
+    if (dup && !confirm('Aynı çek no ve bankayla kayıtlı başka bir çek var (' + fmtDate(dup.dueDate) + ', ' + fmt(dup.amount) + '). Yine de kaydedilsin mi?')) return null;
+  }
+  return { kind, no, bank, issueDate: issueDate || todayStr(), dueDate, amount, accountId, desc, post };
+}
+function chqFill(p, c) {
+  const g = id => document.getElementById(p + id);
+  g('Kind').value = c.kind; g('No').value = c.no || ''; g('Bank').value = c.bank || '';
+  g('Issue').value = c.issueDate || ''; g('Due').value = c.dueDate || ''; g('Amount').value = c.amount;
+  g('Acc').value = chqAccName(c.accountId); g('Desc').value = c.desc || ''; g('Post').checked = c.post !== false;
+}
+
+// ---- Liste ----
+function renderCheques() {
+  fillSearchableDatalist('chqAccDl', data.accounts);
+  const t = todayStr();
+  const soon = new Date(t + 'T00:00:00'); soon.setDate(soon.getDate() + 7);
+  const soonStr = soon.toISOString().slice(0, 10);
+  const all = chqList();
+  document.querySelectorAll('.chqTab').forEach(b => b.classList.toggle('active', b.dataset.k === chqTab));
+
+  // Özet kartları
+  const sum = f => all.filter(f).reduce((s, c) => s + c.amount, 0);
+  const cnt = f => all.filter(f).length;
+  const aF = c => c.kind === 'alinan' && c.status === 'portfoy', kF = c => c.kind === 'kesilen' && c.status === 'bekliyor';
+  const wkA = c => aF(c) && c.dueDate <= soonStr, wkK = c => kF(c) && c.dueDate <= soonStr;
+  document.getElementById('chqSummary').innerHTML = `
+    <div class="card"><p class="label">Portföydeki alınan çekler (${cnt(aF)})</p><p class="value">${fmt(sum(aF))}</p></div>
+    <div class="card"><p class="label">Ödenecek kesilen çekler (${cnt(kF)})</p><p class="value">${fmt(sum(kF))}</p></div>
+    <div class="card"><p class="label">7 gün içinde / geçmiş vadeli</p><p class="value" style="font-size:15px; line-height:1.5;">Alınan: ${fmt(sum(wkA))}<br>Kesilen: ${fmt(sum(wkK))}</p></div>`;
+
+  // Süzme
+  const filt = document.getElementById('chqStatusFilter').value;
+  const q = (document.getElementById('chqSearch').value || '').toLocaleLowerCase('tr').trim();
+  let rows = all.filter(c => chqTab === 'hepsi' || c.kind === chqTab);
+  rows = rows.filter(c => filt === 'tumu' || (filt === 'acik' ? CHQ_OPEN.has(c.status) : !CHQ_OPEN.has(c.status)));
+  if (q) rows = rows.filter(c => [c.no, c.bank, c.desc, chqAccName(c.accountId), chqAccName(c.ciroAccountId), String(c.amount), fmt(c.amount), fmtDate(c.dueDate)].join(' ').toLocaleLowerCase('tr').includes(q));
+  rows = rows.slice().sort((a, b) => CHQ_OPEN.has(a.status) && CHQ_OPEN.has(b.status) || (!CHQ_OPEN.has(a.status) && !CHQ_OPEN.has(b.status))
+    ? (filt === 'kapali' ? b.dueDate.localeCompare(a.dueDate) : a.dueDate.localeCompare(b.dueDate))
+    : (CHQ_OPEN.has(a.status) ? -1 : 1));
+
+  const list = document.getElementById('chqList');
+  if (!rows.length) {
+    list.innerHTML = `<div class="empty">${all.length ? 'Bu süzmeyle eşleşen çek yok.' : 'Henüz çek yok. Yukarıdaki formdan alınan veya kesilen çek ekleyin.'}</div>`;
+    return;
+  }
+  const stColor = { portfoy: '#2F6FE0', bekliyor: '#A3660F', tahsil: '#1D8A5B', odendi: '#1D8A5B', ciro: '#6B4FB3', karsiliksiz: '#C43D33', iade: '#8B99AD', iptal: '#8B99AD' };
+  list.innerHTML = rows.map(c => {
+    const pending = CHQ_PENDING.has(c.status);
+    const isToday = pending && c.dueDate === t, overdue = pending && c.dueDate < t, dueSoon = pending && !isToday && c.dueDate <= soonStr;
+    const kindTag = c.kind === 'alinan'
+      ? '<span style="background:#E4F4EB; color:#1D6B4A; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700;">ALINAN</span>'
+      : '<span style="background:#FDEDEA; color:#C0392B; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700;">KESİLEN</span>';
+    const stTag = `<span style="color:${stColor[c.status] || '#5B6B82'}; font-weight:700;">${escapeHtml(chqStatusLabel(c.kind, c.status))}</span>`;
+    const parts = [];
+    if (c.no) parts.push('Çek no: ' + escapeHtml(c.no));
+    if (c.bank) parts.push(escapeHtml(c.bank));
+    if (c.accountId) parts.push('🔗 ' + escapeHtml(chqAccName(c.accountId)));
+    if (c.status === 'ciro' && c.ciroAccountId) parts.push('Ciro: ' + escapeHtml(chqAccName(c.ciroAccountId)));
+    if (c.statusDate && !pending) parts.push(fmtDate(c.statusDate));
+    if (c.desc) parts.push(escapeHtml(c.desc));
+    const dateStyle = isToday ? 'color:#1D5FD0; font-weight:700;' : ((overdue || dueSoon) ? 'color:#C43D33; font-weight:700;' : '');
+    return `<div class="rem-row ${isToday ? 'today' : (overdue ? 'overdue' : '')}" data-id="${c.id}">
+      <div class="rem-left"><div>
+        <span class="rem-date" style="${dateStyle}">Vade: ${fmtDate(c.dueDate)}</span>${isToday ? '<span class="todayBadge">BUGÜN</span>' : ''}
+        <p class="rem-desc">${kindTag} ${stTag}
+          <span class="rem-acc">${parts.join(' · ')}</span></p>
+      </div></div>
+      <div class="rem-actions">
+        <span class="rem-amt">${fmt(c.amount)}</span>
+        <button class="chqStatusBtn" data-id="${c.id}">Durum</button>
+        <button class="chqEditBtn" data-id="${c.id}">Düzenle</button>
+        <button class="chqDelBtn" data-id="${c.id}">Sil</button>
+      </div>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('.chqEditBtn').forEach(b => b.addEventListener('click', () => openChqEdit(b.dataset.id)));
+  list.querySelectorAll('.chqStatusBtn').forEach(b => b.addEventListener('click', () => openChqStatus(b.dataset.id)));
+  list.querySelectorAll('.chqDelBtn').forEach(b => b.addEventListener('click', () => {
+    const c = chqList().find(x => x.id === b.dataset.id); if (!c) return;
+    showConfirm('Bu çek silinsin mi?' + ((c.linkedTxId || c.ciroTxId) ? ' Cariye işlenmiş hareketler de silinir.' : ''), () => {
+      removeLinkedCariTx(c.linkedTxId); removeLinkedCariTx(c.ciroTxId);
+      data.cheques = chqList().filter(x => x.id !== c.id);
+      chqAfterChange();
+    });
+  }));
+}
+
+// ---- Ekle ----
+document.getElementById('chqFormFields').innerHTML = chqFieldsHtml('chq');
+document.getElementById('chqIssue').value = todayStr();
+document.getElementById('chqAddBtn').addEventListener('click', () => {
+  const v = chqRead('chq', null); if (!v) return;
+  const ch = Object.assign({ id: 'chq_' + Date.now(), status: v.kind === 'alinan' ? 'portfoy' : 'bekliyor', statusDate: null, linkedTxId: null, ciroTxId: null, ciroAccountId: null }, v);
+  chqList().push(ch);
+  chqSyncCari(ch);
+  ['chqNo', 'chqBank', 'chqAmount', 'chqDesc', 'chqAcc'].forEach(id => { document.getElementById(id).value = ''; });
+  chqAfterChange();
+});
+document.querySelectorAll('.chqTab').forEach(b => b.addEventListener('click', () => { chqTab = b.dataset.k; renderCheques(); }));
+document.getElementById('chqStatusFilter').addEventListener('change', renderCheques);
+document.getElementById('chqSearch').addEventListener('input', renderCheques);
+
+// ---- Düzenle penceresi ----
+function ensureChqEditModal() {
+  let ov = document.getElementById('chqEditOverlay');
+  if (ov) return ov;
+  ov = document.createElement('div');
+  ov.className = 'modal-overlay'; ov.id = 'chqEditOverlay';
+  ov.innerHTML = `<div class="modal-box" style="width:620px; max-width:96vw; max-height:92vh; overflow-y:auto;">
+    <h3 style="margin:0 0 10px;">Çeki düzenle</h3>
+    <div style="display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:8px;">${chqFieldsHtml('chqE')}</div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+      <button type="button" id="chqECancel">Vazgeç</button><button type="button" id="chqESave" class="primary-btn">Kaydet</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('#chqECancel').addEventListener('click', () => { ov.style.display = 'none'; });
+  ov.querySelector('#chqESave').addEventListener('click', () => {
+    const c = chqList().find(x => x.id === chqEditId); if (!c) return;
+    const v = chqRead('chqE', c.id); if (!v) return;
+    const kindChanged = v.kind !== c.kind;
+    Object.assign(c, v);
+    if (kindChanged) { c.status = v.kind === 'alinan' ? 'portfoy' : 'bekliyor'; c.statusDate = null; c.ciroAccountId = null; }
+    chqSyncCari(c);
+    ov.style.display = 'none';
+    chqAfterChange();
+  });
+  return ov;
+}
+function openChqEdit(id) {
+  const c = chqList().find(x => x.id === id); if (!c) return;
+  const ov = ensureChqEditModal();
+  chqEditId = id; chqFill('chqE', c);
+  ov.style.display = 'flex';
+}
+
+// ---- Durum değiştir penceresi ----
+function ensureChqStatusModal() {
+  let ov = document.getElementById('chqStatusOverlay');
+  if (ov) return ov;
+  ov = document.createElement('div');
+  ov.className = 'modal-overlay'; ov.id = 'chqStatusOverlay';
+  ov.innerHTML = `<div class="modal-box" style="width:460px; max-width:96vw;">
+    <h3 style="margin:0 0 4px;">Çek durumu</h3>
+    <p id="chqSInfo" style="font-size:12.5px; color:#5B6B82; margin:0 0 10px;"></p>
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <label class="chqFld"><span>Durum</span><select id="chqSStatus"></select></label>
+      <label class="chqFld"><span>Durum tarihi</span><input type="date" id="chqSDate" /></label>
+      <label class="chqFld" id="chqSCiroWrap" style="display:none;"><span>Ciro edilen cari</span><input type="text" id="chqSCiro" list="chqAccDl" placeholder="Cari ara..." autocomplete="off" /></label>
+      <p id="chqSHint" style="font-size:12px; color:#8B99AD; margin:0;"></p>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+      <button type="button" id="chqSCancel">Vazgeç</button><button type="button" id="chqSSave" class="primary-btn">Kaydet</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const hint = () => {
+    const c = chqList().find(x => x.id === chqStatusId); if (!c) return;
+    const st = document.getElementById('chqSStatus').value;
+    document.getElementById('chqSCiroWrap').style.display = (c.kind === 'alinan' && st === 'ciro') ? 'flex' : 'none';
+    const m = {
+      tahsil: 'Çek tahsil edildi; cari bakiyesi değişmez (alındığında zaten işlenmişti).',
+      odendi: 'Çek ödendi; cari bakiyesi değişmez (verildiğinde zaten işlenmişti).',
+      ciro: 'Çek başka bir cariye verildi: o carinin borcu çek tutarı kadar düşer.',
+      karsiliksiz: 'Karşılıksız çıktı: çekin cariye işlenen tutarı geri alınır, cari yine borçlu görünür.',
+      iade: 'İade edildi: çekin cariye işlenen tutarı geri alınır.',
+      iptal: 'İptal / iade alındı: çekin cariye işlenen tutarı geri alınır.'
+    };
+    document.getElementById('chqSHint').textContent = m[st] || '';
+  };
+  ov.querySelector('#chqSStatus').addEventListener('change', hint);
+  ov.querySelector('#chqSCancel').addEventListener('click', () => { ov.style.display = 'none'; });
+  ov.querySelector('#chqSSave').addEventListener('click', () => {
+    const c = chqList().find(x => x.id === chqStatusId); if (!c) return;
+    const st = document.getElementById('chqSStatus').value;
+    let ciroId = null;
+    if (c.kind === 'alinan' && st === 'ciro') {
+      const nm = document.getElementById('chqSCiro').value.trim();
+      const a = data.accounts.find(x => x.name === nm);
+      if (nm && !a) { alert('"' + nm + '" listede olmayan bir cari.'); return; }
+      ciroId = a ? a.id : null;
+    }
+    c.status = st;
+    c.statusDate = CHQ_PENDING.has(st) ? null : (document.getElementById('chqSDate').value || todayStr());
+    c.ciroAccountId = ciroId;
+    chqSyncCari(c);
+    ov.style.display = 'none';
+    chqAfterChange();
+  });
+  ov._hint = hint;
+  return ov;
+}
+function openChqStatus(id) {
+  const c = chqList().find(x => x.id === id); if (!c) return;
+  const ov = ensureChqStatusModal();
+  chqStatusId = id;
+  fillSearchableDatalist('chqAccDl', data.accounts);
+  document.getElementById('chqSInfo').textContent = (c.kind === 'alinan' ? 'Alınan çek' : 'Kesilen çek') + ' · ' + (c.no || '-') + ' · ' + fmt(c.amount) + ' · Vade ' + fmtDate(c.dueDate);
+  document.getElementById('chqSStatus').innerHTML = CHQ_STATUS[c.kind].map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
+  document.getElementById('chqSStatus').value = c.status;
+  document.getElementById('chqSDate').value = c.statusDate || todayStr();
+  document.getElementById('chqSCiro').value = chqAccName(c.ciroAccountId);
+  ov._hint();
+  ov.style.display = 'flex';
+}
+
+// ---- Hatırlatıcılardan çeke git ----
+document.getElementById('remList').addEventListener('click', e => {
+  const b = e.target.closest('.openChqFromRemBtn'); if (!b) return;
+  document.querySelector('.navBtn[data-view="cek"]').click();
+});
+
+// ---- Cariler: bakiyesi sıfır olanları gizle (seçim bu cihazda hatırlanır) ----
+(function setupHideZero() {
+  const KEY = 'cari_hide_zero';
+  const cb = document.getElementById('hideZeroAcc');
+  try { cb.checked = localStorage.getItem(KEY) === '1'; } catch (e) {}
+  cb.addEventListener('change', () => { try { localStorage.setItem(KEY, cb.checked ? '1' : '0'); } catch (e) {} renderList(); });
+  renderList();
+})();
 
 </script>
 </body>
