@@ -10036,8 +10036,9 @@ document.getElementById('remList').addEventListener('click', e => {
       let hi = -1, cNo = -1;
       for (let i = 0; i < Math.min(grid.length, 80) && hi === -1; i++) {
         const hs = grid[i].map(normHdr);
-        let c = hs.findIndex(h => h.includes('irsaliye') && h.includes('belge') && h.includes('no'));
-        if (c === -1) c = hs.findIndex(h => h.includes('irsaliye') && h.includes('no'));
+        let c = hs.findIndex(h => h.includes('tasima') && h.includes('irs') && h.includes('no'));
+        if (c === -1) c = hs.findIndex(h => h.includes('irs') && h.includes('belge') && h.includes('no'));
+        if (c === -1) c = hs.findIndex(h => h.includes('irs') && h.includes('no'));
         if (c === -1) c = hs.findIndex(h => h.includes('irsaliye'));
         if (c !== -1) { hi = i; cNo = c; }
       }
@@ -10053,11 +10054,12 @@ document.getElementById('remList').addEventListener('click', e => {
       if (cDt === -1) cDt = hs.findIndex(h => h.includes('irsaliyetarihi'));
       if (cDt === -1) cDt = hs.findIndex(h => h.includes('tarih'));
       const cFirma = hs.findIndex(h => h.includes('firma'));
+      const cDt2 = hs.findIndex(h => h.includes('belgetarihi'));
       for (let r = hi + 1; r < grid.length; r++) {
         const row = grid[r];
         const no = normNo(row[cNo]);
         if (!no) continue;
-        rows.push({ no, noRaw: String(row[cNo]).trim(), plaka: cPl !== -1 ? String(row[cPl] || '').trim() : '', tarih: cDt !== -1 ? toIso(row[cDt]) : '',
+        rows.push({ no, noRaw: String(row[cNo]).trim(), plaka: cPl !== -1 ? String(row[cPl] || '').trim() : '', tarih: cDt !== -1 ? toIso(row[cDt]) : '', tarih2: cDt2 !== -1 ? toIso(row[cDt2]) : '',
           firma: cFirma !== -1 ? String(row[cFirma] || '').trim() : '', kaynak: fileName + ' / ' + sn + ' / satır ' + (r + 1) });
       }
     });
@@ -10086,7 +10088,7 @@ document.getElementById('remList').addEventListener('click', e => {
       if (!same.length) { plateDiff.push({ r, t: cands[0] }); cands.forEach(t => matchedTripIds.add(t.id)); return; }
       same.forEach(t => matchedTripIds.add(t.id));
       const t = same[0];
-      if (r.tarih && t.date && r.tarih !== t.date) { dateDiff.push({ r, t }); return; }
+      if (r.tarih && t.date && r.tarih !== t.date && r.tarih2 !== t.date) { dateDiff.push({ r, t }); return; }
       ok.push({ r, t });
     });
     exByNo.forEach((arr, no) => {
@@ -10125,7 +10127,7 @@ document.getElementById('remList').addEventListener('click', e => {
         table(['İrsaliye no', 'Tarih', 'Şoför / Araç', 'Sefer'], h.missingInExcel.map(t => [e(t.irsaliyeNo), fd(t.date), tripWho(t), e(t.desc || '')]))) +
       sec('Plaka uyuşmuyor', 'No her iki tarafta var ama plakalar farklı: yanlış plakaya işlenmiş veya başka aracın koçanı olabilir.',
         table(['İrsaliye no', 'Excel plaka', 'Programdaki şoför / araç', 'Tarih (Excel / Program)'], h.plateDiff.map(x => [e(x.r.noRaw), e(x.r.plaka) || '—', tripWho(x.t), fd(x.r.tarih) + ' / ' + fd(x.t.date)]))) +
-      sec('Tarih uyuşmuyor', 'No ve plaka aynı, tarih farklı.',
+      sec('Tarih uyuşmuyor', 'No ve plaka aynı, programdaki tarih, Excel’deki Fiş Tarihi ve Belge Tarihi sütunlarının ikisinden de farklı.',
         table(['İrsaliye no', 'Plaka', 'Excel tarihi', 'Program tarihi', 'Şoför'], h.dateDiff.map(x => [e(x.r.noRaw), e(x.r.plaka) || '—', fd(x.r.tarih), fd(x.t.date), tripWho(x.t)]))) +
       sec("Excel'de mükerrer no", 'Aynı plakada birden fazla satırda geçen irsaliye no.',
         table(['İrsaliye no', 'Plaka', 'Satırlar'], h.dupExcel.map(l => [e(l[0].noRaw), e(l[0].plaka) || '—', l.map(r => e(r.kaynak)).join('<br>')])));
