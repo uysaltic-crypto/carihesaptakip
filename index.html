@@ -705,10 +705,10 @@
 
     <div id="hkCompareBox" style="background:#fff; border:1px solid #D7DCE5; border-radius:13px; padding:14px 16px; margin:0 0 18px;">
       <p style="font-weight:600; font-size:15px; margin:0 0 4px;">Hakediş Excel'i ile karşılaştır</p>
-      <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">Hakediş Excel'indeki <b>"Taşıma İrsaliye Belge No"</b> sütunu ile şoförlere işlenen irsaliye no'ları karşılaştırılır. Eşleştirme irsaliye no + plaka ile yapılır (aynı no farklı aracın koçanında çıkabildiği için). Dosya tarayıcıda okunur, hiçbir yere gönderilmez.</p>
+      <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">Hakediş Excel'indeki <b>"Taşıma İrsaliye Belge No"</b> sütunu ile şoförlere işlenen irsaliye no'ları karşılaştırılır. Eşleştirme irsaliye no + plaka ile yapılır (aynı no farklı aracın koçanında çıkabildiği için). Her dosyanın <b>son sayfası</b> okunur. Dosya tarayıcıda okunur, hiçbir yere gönderilmez.</p>
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
         <input type="file" id="hkFile" accept=".xlsx,.xls,.csv" multiple />
-        <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in tarih aralığındaki seferleri karşılaştır</label>
+        <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in ayındaki seferleri karşılaştır (ay bazlı)</label>
         <button class="btn" id="hkExportBtn" style="display:none;">Sonucu Excel'e aktar</button>
       </div>
       <div id="hkMsg" style="font-size:12px; margin-top:8px; color:#5B6B82;"></div>
@@ -10005,7 +10005,8 @@ document.getElementById('remList').addEventListener('click', e => {
   let hkExcelRows = [];   // {no, plaka, tarih, firma, kaynak}
   let hkLast = null;
 
-  const normHdr = h => String(h == null ? '' : h).toLocaleLowerCase('tr-TR').replace(/[^a-z0-9ğüşıöç]/g, '');
+  const FOLD = {'ı':'i','İ':'i','I':'i','ş':'s','Ş':'s','ğ':'g','Ğ':'g','ü':'u','Ü':'u','ö':'o','Ö':'o','ç':'c','Ç':'c'};
+  const normHdr = h => String(h == null ? '' : h).replace(/[ıİIşŞğĞüÜöÖçÇ]/g, c => FOLD[c]).toLowerCase().replace(/[^a-z0-9]/g, '');
   function normNo(v) {
     if (v == null) return '';
     let t = (typeof v === 'number') ? String(Math.round(v)) : String(v).trim();
@@ -10028,17 +10029,23 @@ document.getElementById('remList').addEventListener('click', e => {
   }
 
   function parseWorkbook(wb, fileName) {
-    const rows = []; let foundSheet = false;
-    wb.SheetNames.forEach(sn => {
+    const rows = []; let foundSheet = false; let debugInfo = '';
+    const lastSn = wb.SheetNames[wb.SheetNames.length - 1];
+    [lastSn].forEach(sn => {
       const grid = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' });
       let hi = -1, cNo = -1;
-      for (let i = 0; i < Math.min(grid.length, 40) && hi === -1; i++) {
+      for (let i = 0; i < Math.min(grid.length, 80) && hi === -1; i++) {
         const hs = grid[i].map(normHdr);
         let c = hs.findIndex(h => h.includes('irsaliye') && h.includes('belge') && h.includes('no'));
         if (c === -1) c = hs.findIndex(h => h.includes('irsaliye') && h.includes('no'));
+        if (c === -1) c = hs.findIndex(h => h.includes('irsaliye'));
         if (c !== -1) { hi = i; cNo = c; }
       }
-      if (hi === -1) return;
+      if (hi === -1) {
+        const sample = grid.slice(0, 12).map(r => r.map(x => String(x).trim()).filter(Boolean).join(' | ')).filter(Boolean).slice(0, 6).join(' // ');
+        debugInfo = '[son sayfa: "' + sn + '"; ilk satırlar: ' + sample.slice(0, 400) + ']';
+        return;
+      }
       foundSheet = true;
       const hs = grid[hi].map(normHdr);
       const cPl = hs.findIndex(h => h.includes('plaka'));
@@ -10054,13 +10061,14 @@ document.getElementById('remList').addEventListener('click', e => {
           firma: cFirma !== -1 ? String(row[cFirma] || '').trim() : '', kaynak: fileName + ' / ' + sn + ' / satır ' + (r + 1) });
       }
     });
-    return { rows, foundSheet };
+    return { rows, foundSheet, debugInfo };
   }
 
   function compare() {
     const rangeOnly = document.getElementById('hkRangeOnly').checked;
     const dates = hkExcelRows.map(r => r.tarih).filter(Boolean).sort();
     const minD = dates[0] || '', maxD = dates[dates.length - 1] || '';
+    const months = new Set(dates.map(d => d.slice(0, 7)));
     const vehName = id => { const v = data.vehicles.find(x => x.id === id); return v ? v.name : ''; };
     const trips = (data.trips || []).filter(t => normNo(t.irsaliyeNo));
     const tripsByNo = new Map();
@@ -10087,8 +10095,8 @@ document.getElementById('remList').addEventListener('click', e => {
       byPl.forEach(list => { if (list.length > 1) dupExcel.push(list); });
     });
     const missingInExcel = trips.filter(t => !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
-      (!rangeOnly || !minD || (t.date >= minD && t.date <= maxD)));
-    hkLast = { missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, vehName };
+      (!rangeOnly || !months.size || months.has(String(t.date || '').slice(0, 7))));
+    hkLast = { missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
     render();
   }
 
@@ -10113,7 +10121,7 @@ document.getElementById('remList').addEventListener('click', e => {
     document.getElementById('hkResult').innerHTML =
       sec("Excel'de var, programda işlenmemiş", "Hakedişte görünen ama şoföre işlenmemiş irsaliye no'ları.",
         table(['İrsaliye no', 'Plaka', 'Tarih', 'Firma', 'Excel kaynağı'], h.missingInApp.map(r => [e(r.noRaw), e(r.plaka) || '—', fd(r.tarih), e(r.firma) || '—', e(r.kaynak)]))) +
-      sec("Programda işlenmiş, Excel'de yok", "Şoföre işlediğin ama hakediş dosyasında bulunmayan no'lar" + (h.minD ? ' (' + fd(h.minD) + ' – ' + fd(h.maxD) + ' aralığı).' : '.'),
+      sec("Programda işlenmiş, Excel'de yok", "Şoföre işlediğin ama hakediş dosyasında bulunmayan no'lar" + (h.months.length ? ' (karşılaştırılan ay: ' + h.months.map(m => TR_MONTHS[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4)).join(', ') + ').' : '.'),
         table(['İrsaliye no', 'Tarih', 'Şoför / Araç', 'Sefer'], h.missingInExcel.map(t => [e(t.irsaliyeNo), fd(t.date), tripWho(t), e(t.desc || '')]))) +
       sec('Plaka uyuşmuyor', 'No her iki tarafta var ama plakalar farklı: yanlış plakaya işlenmiş veya başka aracın koçanı olabilir.',
         table(['İrsaliye no', 'Excel plaka', 'Programdaki şoför / araç', 'Tarih (Excel / Program)'], h.plateDiff.map(x => [e(x.r.noRaw), e(x.r.plaka) || '—', tripWho(x.t), fd(x.r.tarih) + ' / ' + fd(x.t.date)]))) +
@@ -10134,7 +10142,7 @@ document.getElementById('remList').addEventListener('click', e => {
       try {
         const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: false });
         const res = parseWorkbook(wb, f.name);
-        if (!res.foundSheet) notes.push(f.name + ': "İrsaliye Belge No" başlıklı sütun bulunamadı.');
+        if (!res.foundSheet) notes.push(f.name + ': son sayfada "İrsaliye Belge No" başlıklı sütun bulunamadı ' + res.debugInfo);
         hkExcelRows = hkExcelRows.concat(res.rows);
       } catch (err) { notes.push(f.name + ': okunamadı (' + err.message + ')'); }
     }
