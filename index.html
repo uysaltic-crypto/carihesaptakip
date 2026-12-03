@@ -454,6 +454,7 @@
           <input type="date" id="accExcelFrom" title="Başlangıç tarihi" style="width:150px;" />
           <input type="date" id="accExcelTo" title="Bitiş tarihi" style="width:150px;" />
           <button id="accExcelBtn">📊 Excel dökümü al</button>
+          <button id="accPdfBtn">🧾 PDF dökümü al</button>
         </div>
       </div>
 
@@ -1805,6 +1806,55 @@ function exportAccountExcel() {
   writeCariExcel(rows, widths, 'Cari Döküm', 'cari-dokum-' + safeName + '-' + todayStr() + '.xlsx');
 }
 
+// Seçili carinin hareket dökümü (PDF): yazdırma penceresi açılır, "PDF olarak kaydet" seçilir
+function exportAccountPdf() {
+  const acc = data.accounts.find(a => a.id === currentAccId);
+  if (!acc) return;
+  const from = document.getElementById('accExcelFrom').value;
+  const to = document.getElementById('accExcelTo').value;
+  if (from && to && from > to) { alert('Başlangıç tarihi bitiş tarihinden sonra olamaz.'); return; }
+  const all = (data.transactions[acc.id] || []).slice();
+  ensureTxOrders(all);
+  all.sort((a, b) => a.order - b.order);
+  const opening = all.filter(t => from && t.date < from).reduce((s, t) => s + (Number(t.debit) || 0) - (Number(t.credit) || 0), 0);
+  const txs = all.filter(t => (!from || t.date >= from) && (!to || t.date <= to));
+  if (!txs.length && Math.abs(opening) < 0.005) { alert('Seçilen tarih aralığında hareket yok.'); return; }
+
+  const isDriver = acc.type === 'sofor';
+  const money = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const bal = (b) => money(Math.abs(b)) + (balLabel(round2(b)) ? ' ' + balLabel(round2(b)) : '');
+  const colCount = 3 + (isDriver ? 2 : 0) + 3; // tarih, no, açıklama, [plaka, tür], borç, alacak, bakiye
+  let running = opening, totalDebit = 0, totalCredit = 0;
+  const rowsHtml = txs.map(t => {
+    const debit = Number(t.debit) || 0, credit = Number(t.credit) || 0;
+    running += debit - credit; totalDebit += debit; totalCredit += credit;
+    return '<tr><td>' + escapeHtml(fmtDate(t.date)) + '</td><td>' + escapeHtml(t.irsaliyeNo || '') + '</td><td class="l">' + escapeHtml(t.desc || '') + '</td>' +
+      (isDriver ? '<td>' + escapeHtml(t.vehiclePlate || '') + '</td><td>' + escapeHtml(t.txType || '') + '</td>' : '') +
+      '<td class="r">' + (debit ? money(debit) : '') + '</td><td class="r">' + (credit ? money(credit) : '') + '</td><td class="r b">' + bal(running) + '</td></tr>';
+  }).join('');
+  const openingRow = from ? '<tr class="sum"><td colspan="' + (colCount - 1) + '" class="l">Devreden bakiye</td><td class="r b">' + bal(opening) + '</td></tr>' : '';
+  const range = (from || to) ? (from ? fmtDate(from) : 'Başlangıç') + ' - ' + (to ? fmtDate(to) : 'Son kayıt') : 'Tüm hareketler';
+  const title = 'Cari Hesap Dökümü - ' + acc.name;
+
+  const w = window.open('', '_blank');
+  if (!w) { alert('Açılır pencere engellendi. Bu site için açılır pencerelere izin verin.'); return; }
+  w.document.write('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>' + escapeHtml(title) + '</title><style>' +
+    'body{font-family:Arial,Helvetica,sans-serif;padding:14px;color:#1B2028;}' +
+    'h1{font-size:15px;margin:0 0 6px;} .meta{font-size:11px;color:#444;margin:0 0 10px;line-height:1.5;}' +
+    'table{border-collapse:collapse;width:100%;} th,td{border:1px solid #999;padding:3px 5px;font-size:10px;text-align:center;}' +
+    'th{background:#E8ECF2;} td.l{text-align:left;} td.r{text-align:right;white-space:nowrap;} td.b{font-weight:700;}' +
+    'tr{break-inside:avoid;} thead{display:table-header-group;} tr.sum td{background:#F3F5F8;font-weight:700;}' +
+    '*{-webkit-print-color-adjust:exact;print-color-adjust:exact;} @page{size:A4 portrait;margin:10mm;} @media print{body{padding:0;}}' +
+    '</style></head><body>' +
+    '<h1>Cari Hesap Dökümü</h1><p class="meta"><b>Cari:</b> ' + escapeHtml(acc.name) + ' &nbsp;|&nbsp; <b>Tür:</b> ' + escapeHtml(accTypeName(acc.type)) +
+    '<br><b>Tarih aralığı:</b> ' + escapeHtml(range) + ' &nbsp;|&nbsp; <b>Döküm tarihi:</b> ' + escapeHtml(fmtDate(todayStr())) + '</p>' +
+    '<table><thead><tr><th>Tarih</th><th>' + escapeHtml(docNoLabel(isDriver)) + '</th><th>Açıklama</th>' + (isDriver ? '<th>Plaka</th><th>Tür</th>' : '') +
+    '<th>Borç</th><th>Alacak</th><th>Bakiye</th></tr></thead><tbody>' + openingRow + rowsHtml +
+    '<tr class="sum"><td colspan="' + (colCount - 3) + '" class="l">TOPLAM</td><td class="r">' + money(totalDebit) + '</td><td class="r">' + money(totalCredit) + '</td><td class="r b">' + bal(running) + '</td></tr>' +
+    '</tbody></table><script>window.onload = () => { window.print(); };<\/script></body></html>');
+  w.document.close();
+}
+
 // Ekrandaki sekme ve aramaya göre carilerin toplam listesi
 function exportAccountListExcel() {
   const q = (document.getElementById('searchInput').value || '').toLowerCase();
@@ -1835,6 +1885,7 @@ function exportAccountListExcel() {
   writeCariExcel(rows, [36, 14, 16, 16, 16, 10], 'Cari Listesi', 'cari-listesi-' + todayStr() + '.xlsx');
 }
 document.getElementById('accExcelBtn').addEventListener('click', exportAccountExcel);
+document.getElementById('accPdfBtn').addEventListener('click', exportAccountPdf);
 document.getElementById('accListExcelBtn').addEventListener('click', exportAccountListExcel);
 
 function escapeHtml(s) {
