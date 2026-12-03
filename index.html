@@ -1828,7 +1828,8 @@ function exportAccountPdf() {
   const rowsHtml = txs.map(t => {
     const debit = Number(t.debit) || 0, credit = Number(t.credit) || 0;
     running += debit - credit; totalDebit += debit; totalCredit += credit;
-    return '<tr><td>' + escapeHtml(fmtDate(t.date)) + '</td><td>' + escapeHtml(t.irsaliyeNo || '') + '</td><td class="l">' + escapeHtml(t.desc || '') + '</td>' +
+    const col = (t.color && /^[#0-9a-zA-Z(),.% ]+$/.test(t.color)) ? ' style="color:' + t.color + ';"' : '';
+    return '<tr' + col + '><td>' + escapeHtml(fmtDate(t.date)) + '</td><td>' + escapeHtml(t.irsaliyeNo || '') + '</td><td class="l">' + escapeHtml(t.desc || '') + '</td>' +
       (isDriver ? '<td>' + escapeHtml(t.vehiclePlate || '') + '</td><td>' + escapeHtml(t.txType || '') + '</td>' : '') +
       '<td class="r">' + (debit ? money(debit) : '') + '</td><td class="r">' + (credit ? money(credit) : '') + '</td><td class="r b">' + bal(running) + '</td></tr>';
   }).join('');
@@ -1841,8 +1842,8 @@ function exportAccountPdf() {
   w.document.write('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>' + escapeHtml(title) + '</title><style>' +
     'body{font-family:Arial,Helvetica,sans-serif;padding:14px;color:#1B2028;}' +
     'h1{font-size:15px;margin:0 0 6px;} .meta{font-size:11px;color:#444;margin:0 0 10px;line-height:1.5;}' +
-    'table{border-collapse:collapse;width:100%;} th,td{border:1px solid #999;padding:3px 5px;font-size:10px;text-align:center;}' +
-    'th{background:#E8ECF2;} td.l{text-align:left;} td.r{text-align:right;white-space:nowrap;} td.b{font-weight:700;}' +
+    'table{border-collapse:collapse;width:auto;} th,td{border:1px solid #999;padding:3px 6px;font-size:10px;text-align:center;white-space:nowrap;}' +
+    'th{background:#E8ECF2;color:#1B2028;} td.l{text-align:left;white-space:normal;max-width:260px;} td.r{text-align:right;} td.b{font-weight:700;}' +
     'tr{break-inside:avoid;} thead{display:table-header-group;} tr.sum td{background:#F3F5F8;font-weight:700;}' +
     '*{-webkit-print-color-adjust:exact;print-color-adjust:exact;} @page{size:A4 portrait;margin:10mm;} @media print{body{padding:0;}}' +
     '</style></head><body>' +
