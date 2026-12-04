@@ -710,6 +710,7 @@
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
         <input type="file" id="hkFile" accept=".xlsx,.xls,.csv" multiple />
         <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in ayındaki seferleri karşılaştır (ay bazlı)</label>
+        <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkCiciOnly" checked /> Programda sadece sefer adında "CİCİ" geçenleri karşılaştır</label>
         <button class="btn" id="hkExportBtn" style="display:none;">Sonucu Excel'e aktar</button>
       </div>
       <div id="hkMsg" style="font-size:12px; margin-top:8px; color:#5B6B82;"></div>
@@ -10142,7 +10143,8 @@ document.getElementById('remList').addEventListener('click', e => {
     const minD = dates[0] || '', maxD = dates[dates.length - 1] || '';
     const months = new Set(dates.map(d => d.slice(0, 7)));
     const vehName = id => { const v = data.vehicles.find(x => x.id === id); return v ? v.name : ''; };
-    const trips = (data.trips || []).filter(t => normNo(t.irsaliyeNo));
+    const ciciOnly = document.getElementById('hkCiciOnly').checked;
+    const trips = (data.trips || []).filter(t => normNo(t.irsaliyeNo) && (!ciciOnly || fkNormName(t.desc).includes('cici')));
     const tripsByNo = new Map();
     trips.forEach(t => { const k = normNo(t.irsaliyeNo); if (!tripsByNo.has(k)) tripsByNo.set(k, []); tripsByNo.get(k).push(t); });
     const exByNo = new Map();
@@ -10220,6 +10222,7 @@ document.getElementById('remList').addEventListener('click', e => {
     if (hkExcelRows.length) compare();
   });
   document.getElementById('hkRangeOnly').addEventListener('change', () => { if (hkExcelRows.length) compare(); });
+  document.getElementById('hkCiciOnly').addEventListener('change', () => { if (hkExcelRows.length) compare(); });
 
   document.getElementById('hkExportBtn').addEventListener('click', () => {
     const h = hkLast; if (!h) return;
