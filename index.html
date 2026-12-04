@@ -10148,7 +10148,11 @@ document.getElementById('remList').addEventListener('click', e => {
     const isIst = t => { const n = normHdr(t.desc); return n.includes('istanbultek') || n.includes('istanbulcift'); };
     const missingInExcel = trips.filter(t => !isIst(t) && !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
       (!rangeOnly || !months.size || months.has(String(t.date || '').slice(0, 7))));
-    hkLast = { missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
+    const sameDay = (r, t) => normPl(r.plaka) && normPl(r.plaka) === normPl(vehName(t.vehicleId)) && (r.tarih === t.date || r.tarih2 === t.date);
+    const exNoForTrip = new Map(), progNoForRow = new Map();
+    missingInExcel.forEach(t => exNoForTrip.set(t.id, missingInApp.filter(r => sameDay(r, t)).map(r => r.noRaw).join(', ')));
+    missingInApp.forEach(r => progNoForRow.set(r, missingInExcel.filter(t => sameDay(r, t)).map(t => t.irsaliyeNo).join(', ')));
+    hkLast = { exNoForTrip, progNoForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
     render();
   }
 
@@ -10171,10 +10175,10 @@ document.getElementById('remList').addEventListener('click', e => {
       card("Excel'de mükerrer", h.dupExcel.length, true);
     const sec = (title, note, body) => '<p style="font-weight:600; font-size:14px; margin:16px 0 4px;">' + title + '</p><p style="font-size:12px; color:#5B6B82; margin:0 0 6px;">' + note + '</p>' + body;
     document.getElementById('hkResult').innerHTML =
-      sec("Excel'de var, programda işlenmemiş", "Hakedişte görünen ama şoföre işlenmemiş irsaliye no'ları.",
-        table(['İrsaliye no', 'Plaka', 'Tarih', 'Firma', 'Excel kaynağı'], h.missingInApp.map(r => [e(r.noRaw), e(r.plaka) || '—', fd(r.tarih), e(r.firma) || '—', e(r.kaynak)]))) +
-      sec("Programda işlenmiş, Excel'de yok", "Şoföre işlediğin ama hakediş dosyasında bulunmayan no'lar (İstanbul tek/çift seferleri hariç)." + (h.months.length ? ' (karşılaştırılan ay: ' + h.months.map(m => TR_MONTHS[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4)).join(', ') + ').' : '.'),
-        table(['İrsaliye no', 'Tarih', 'Şoför / Araç', 'Sefer'], h.missingInExcel.map(t => [e(t.irsaliyeNo), fd(t.date), tripWho(t), e(t.desc || '')]))) +
+      sec("Excel'de var, programda işlenmemiş", "Hakedişte görünen ama şoföre işlenmemiş irsaliye no'ları. Aynı araç ve aynı günde programda eşleşmeyen bir no varsa yan sütunda görünür (yanlış yazılmış no olabilir).",
+        table(['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Plaka', 'Tarih', 'Firma', 'Excel kaynağı'], h.missingInApp.map(r => [e(r.noRaw), e(h.progNoForRow.get(r) || '—'), e(r.plaka) || '—', fd(r.tarih), e(r.firma) || '—', e(r.kaynak)]))) +
+      sec("Programda işlenmiş, Excel'de yok", "Şoföre işlediğin ama hakediş dosyasında bulunmayan no'lar (İstanbul tek/çift seferleri hariç). Yan sütunda aynı araç ve aynı günde Excel'de eşleşmeyen no varsa gösterilir." + (h.months.length ? ' (karşılaştırılan ay: ' + h.months.map(m => TR_MONTHS[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4)).join(', ') + ').' : '.'),
+        table(['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Tarih', 'Şoför / Araç', 'Sefer'], h.missingInExcel.map(t => [e(t.irsaliyeNo), e(h.exNoForTrip.get(t.id) || '—'), fd(t.date), tripWho(t), e(t.desc || '')]))) +
       sec("Excel'de mükerrer no", 'Aynı plaka ve aynı firma için birden fazla satırda geçen irsaliye no (aynı no farklı firmalara yazılmışsa mükerrer sayılmaz).',
         table(['İrsaliye no', 'Plaka', 'Satırlar'], h.dupExcel.map(l => [e(l[0].noRaw), e(l[0].plaka) || '—', l.map(r => e(r.kaynak)).join('<br>')])));
     document.getElementById('hkExportBtn').style.display = 'inline-block';
@@ -10204,8 +10208,8 @@ document.getElementById('remList').addEventListener('click', e => {
     const h = hkLast; if (!h) return;
     const wb = XLSX.utils.book_new();
     const add = (name, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
-    add('Excelde var programda yok', [['İrsaliye no', 'Plaka', 'Tarih', 'Firma', 'Kaynak']].concat(h.missingInApp.map(r => [r.noRaw, r.plaka, fd(r.tarih), r.firma, r.kaynak])));
-    add('Programda var Excelde yok', [['İrsaliye no', 'Tarih', 'Şoför / Araç', 'Sefer']].concat(h.missingInExcel.map(t => [t.irsaliyeNo, fd(t.date), driverVehicleLabelPlain(t), t.desc || ''])));
+    add('Excelde var programda yok', [['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Plaka', 'Tarih', 'Firma', 'Kaynak']].concat(h.missingInApp.map(r => [r.noRaw, h.progNoForRow.get(r) || '', r.plaka, fd(r.tarih), r.firma, r.kaynak])));
+    add('Programda var Excelde yok', [['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Tarih', 'Şoför / Araç', 'Sefer']].concat(h.missingInExcel.map(t => [t.irsaliyeNo, h.exNoForTrip.get(t.id) || '', fd(t.date), driverVehicleLabelPlain(t), t.desc || ''])));
     add('Excelde mükerrer', [['İrsaliye no', 'Plaka', 'Satırlar']].concat(h.dupExcel.map(l => [l[0].noRaw, l[0].plaka, l.map(r => r.kaynak).join(' | ')])));
     XLSX.writeFile(wb, 'hakedis-irsaliye-karsilastirma-' + todayStr() + '.xlsx');
   });
