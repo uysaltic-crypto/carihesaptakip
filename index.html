@@ -740,6 +740,7 @@
     <div class="summary" id="fkSummaryCards"></div>
     <div class="toolbar">
       <input id="fkSearch" placeholder="Şoför, araç, irsaliye no veya sefer adıyla ara..." style="flex:1;" />
+      <button class="btn" id="fkBulkFixBtn" type="button">Tanımsız seferleri toplu düzelt</button>
       <label style="display:flex; align-items:center; gap:8px; font-size:14px; white-space:nowrap; padding:0 4px;">
         <input type="checkbox" id="fkOnlyMismatch" />
         Sadece uyumsuzları göster
@@ -6787,6 +6788,18 @@ function tripCategoryOf(trip) {
   return 'tir';
 }
 
+const _fkNormMemo = new Map();
+function fkNormName(v) {
+  const k = String(v == null ? '' : v);
+  let r = _fkNormMemo.get(k);
+  if (r === undefined) {
+    r = k.replace(/[ıİIşŞğĞüÜöÖçÇ]/g, c => ({'ı':'i','İ':'i','I':'i','ş':'s','Ş':'s','ğ':'g','Ğ':'g','ü':'u','Ü':'u','ö':'o','Ö':'o','ç':'c','Ç':'c'}[c]))
+          .toLowerCase().replace(/\s*-\s*/g, '-').replace(/\s+/g, ' ').trim();
+    _fkNormMemo.set(k, r);
+  }
+  return r;
+}
+
 // Tek bir seferi değerlendirir: sefer tanımının GÜNCEL fiyatı, seferin kendisine
 // o an yazılmış olan fiyat ve şoför carisine gerçekten işlenmiş tutar karşılaştırılır.
 function fkEvaluateTrip(trip) {
@@ -6794,7 +6807,9 @@ function fkEvaluateTrip(trip) {
   const driver = data.drivers.find(d => d.id === trip.driverId);
   const vehicle = trip.vehicleId ? data.vehicles.find(v => v.id === trip.vehicleId) : null;
   const tripDef = data.tripDefs.find(td => td.name === trip.desc && td.category === category) ||
-                  data.tripDefs.find(td => td.name === trip.desc) || null;
+                  data.tripDefs.find(td => td.name === trip.desc) ||
+                  data.tripDefs.find(td => fkNormName(td.name) === fkNormName(trip.desc) && td.category === category) ||
+                  data.tripDefs.find(td => fkNormName(td.name) === fkNormName(trip.desc)) || null;
   const definedPrice = tripDef ? Number(tripDef.price || 0) : null;
   const tripPrice = (trip.price === null || trip.price === undefined) ? null : Number(trip.price);
   let cariAmount = null;
@@ -10215,6 +10230,140 @@ document.getElementById('remList').addEventListener('click', e => {
     add('Excelde mükerrer', [['İrsaliye no', 'Plaka', 'Satırlar']].concat(h.dupExcel.map(l => [l[0].noRaw, l[0].plaka, l.map(r => r.kaynak).join(' | ')])));
     XLSX.writeFile(wb, 'hakedis-irsaliye-karsilastirma-' + todayStr() + '.xlsx');
   });
+})();
+</script>
+
+<script>
+// ---- Fiyat Kontrolü: tanımsız seferleri toplu düzelt ----
+(function(){
+  const esc = s => escapeHtml(String(s == null ? '' : s));
+  const catLabel = key => { const c = catList().find(x => x.key === key); return c ? c.label : key; };
+  const tokens = v => fkNormName(v).split(/[^a-z0-9]+/).filter(w => w.length > 1);
+  function similarity(a, b) {
+    const na = fkNormName(a), nb = fkNormName(b);
+    if (!na || !nb) return 0;
+    if (na === nb) return 1;
+    if (na.includes(nb) || nb.includes(na)) return 0.8;
+    const ta = new Set(tokens(a)), tb = new Set(tokens(b));
+    if (!ta.size || !tb.size) return 0;
+    let inter = 0; ta.forEach(w => { if (tb.has(w)) inter++; });
+    return inter / (ta.size + tb.size - inter);
+  }
+  function mode(arr) {
+    const m = new Map(); let best = null, bc = 0;
+    arr.forEach(v => { const c = (m.get(v) || 0) + 1; m.set(v, c); if (c > bc) { bc = c; best = v; } });
+    return best;
+  }
+
+  let groups = [];
+  function buildGroups() {
+    const map = new Map();
+    data.trips.forEach(t => {
+      const ev = fkEvaluateTrip(t);
+      if (ev.status !== 'nodef') return;
+      const key = ev.category + '||' + fkNormName(t.desc);
+      if (!map.has(key)) map.set(key, { category: ev.category, trips: [] });
+      map.get(key).trips.push(t);
+    });
+    groups = Array.from(map.values()).map(g => {
+      g.desc = mode(g.trips.map(t => t.desc || '')) || '';
+      const prices = g.trips.map(t => (t.price === null || t.price === undefined) ? null : Number(t.price)).filter(x => x !== null && !isNaN(x));
+      g.price = prices.length ? mode(prices) : 0;
+      g.priceVaries = new Set(prices).size > 1;
+      const defs = data.tripDefs.filter(td => td.category === g.category);
+      let best = null, bs = 0;
+      defs.forEach(td => { const sc = similarity(g.desc, td.name); if (sc > bs) { bs = sc; best = td; } });
+      g.defs = defs.slice().sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+      g.suggest = bs >= 0.5 ? best : null;
+      g.action = !g.desc.trim() ? 'skip' : (g.suggest ? 'map:' + g.suggest.id : 'create');
+      return g;
+    }).sort((a, b) => b.trips.length - a.trips.length);
+  }
+
+  function closeModal() { const m = document.getElementById('fkBulkOverlay'); if (m) m.remove(); }
+
+  function openModal() {
+    buildGroups();
+    closeModal();
+    const total = groups.reduce((n, g) => n + g.trips.length, 0);
+    const ov = document.createElement('div');
+    ov.id = 'fkBulkOverlay';
+    ov.style.cssText = 'position:fixed; inset:0; background:rgba(23,33,47,.55); z-index:9999; display:flex; align-items:center; justify-content:center; padding:12px;';
+    const rows = groups.map((g, i) => {
+      const opts = ['<option value="skip">Dokunma</option>', '<option value="create">Yeni sefer tanımı oluştur</option>']
+        .concat(g.defs.map(td => '<option value="map:' + esc(td.id) + '">' + (g.suggest && g.suggest.id === td.id ? 'Önerilen → ' : 'Eşle → ') + esc(td.name) + ' (' + fmt(td.price) + ')</option>')).join('');
+      return '<tr data-i="' + i + '">' +
+        '<td style="padding:6px 8px; border-bottom:1px solid #E7EAF0;">' + (esc(g.desc) || '<i style="color:#8B99AD;">(açıklama boş)</i>') + '</td>' +
+        '<td style="padding:6px 8px; border-bottom:1px solid #E7EAF0;">' + esc(catLabel(g.category)) + '</td>' +
+        '<td style="padding:6px 8px; border-bottom:1px solid #E7EAF0; text-align:right;">' + g.trips.length + '</td>' +
+        '<td style="padding:6px 8px; border-bottom:1px solid #E7EAF0;"><input type="number" step="0.01" class="fkBulkPrice" value="' + g.price + '" style="width:90px;" />' + (g.priceVaries ? '<div style="font-size:10.5px; color:#A3660F;">seferlerde farklı fiyat var</div>' : '') + '</td>' +
+        '<td style="padding:6px 8px; border-bottom:1px solid #E7EAF0;"><select class="fkBulkAct" style="max-width:300px;">' + opts + '</select></td></tr>';
+    }).join('');
+    ov.innerHTML = '<div style="background:#fff; border-radius:14px; max-width:980px; width:100%; max-height:88vh; display:flex; flex-direction:column; box-shadow:0 12px 40px rgba(0,0,0,.3);">' +
+      '<div style="padding:16px 18px 8px;"><p style="font-weight:700; font-size:16px; margin:0 0 4px;">Tanımsız seferleri toplu düzelt</p>' +
+      '<p style="font-size:12.5px; color:#5B6B82; margin:0;">' + total + ' sefer, ' + groups.length + ' farklı sefer adı için tanım bulunamadı. Her ad için bir işlem seç: mevcut bir sefer tanımına eşle (seferlerin adı o tanımın adıyla değiştirilir) ya da yeni sefer tanımı oluştur (fiyat sütunundaki tutarla). Seferlerin kendi fiyatına ve cari hareketlerinin tutarına dokunulmaz. <b>Uygulamadan önce "Yedek indir" ile yedek almanı öneririm.</b></p></div>' +
+      '<div style="overflow:auto; padding:0 18px; flex:1;">' + (groups.length ? '<table style="width:100%; border-collapse:collapse; font-size:12.5px;"><thead><tr>' +
+        ['Sefer adı', 'Grup', 'Sefer sayısı', 'Yeni tanım fiyatı', 'İşlem'].map(h => '<th style="text-align:left; padding:6px 8px; border-bottom:2px solid #D7DCE5; position:sticky; top:0; background:#fff;">' + h + '</th>').join('') +
+        '</tr></thead><tbody>' + rows + '</tbody></table>' : '<div class="empty">Tanımsız sefer yok.</div>') + '</div>' +
+      '<div style="padding:12px 18px; display:flex; gap:8px; justify-content:flex-end; align-items:center; flex-wrap:wrap;"><span id="fkBulkMsg" style="margin-right:auto; font-size:12.5px; color:#5B6B82;"></span>' +
+      '<button class="btn" id="fkBulkClose" type="button">Kapat</button>' +
+      (groups.length ? '<button class="btn" id="fkBulkApply" type="button" style="background:#17212F; color:#fff;">Seçilenleri uygula</button>' : '') + '</div></div>';
+    document.body.appendChild(ov);
+    ov.querySelectorAll('tr[data-i]').forEach(tr => { tr.querySelector('.fkBulkAct').value = groups[+tr.dataset.i].action; });
+    ov.addEventListener('click', e => { if (e.target === ov) closeModal(); });
+    document.getElementById('fkBulkClose').addEventListener('click', closeModal);
+    const ap = document.getElementById('fkBulkApply');
+    if (ap) ap.addEventListener('click', apply);
+  }
+
+  function apply() {
+    const ov = document.getElementById('fkBulkOverlay');
+    const plan = [];
+    ov.querySelectorAll('tr[data-i]').forEach(tr => {
+      const g = groups[+tr.dataset.i];
+      const act = tr.querySelector('.fkBulkAct').value;
+      if (act === 'skip') return;
+      plan.push({ g, act, price: parseFloat(tr.querySelector('.fkBulkPrice').value) || 0 });
+    });
+    if (!plan.length) { document.getElementById('fkBulkMsg').textContent = 'Uygulanacak işlem seçilmedi.'; return; }
+    const nTrips = plan.reduce((n, p) => n + p.g.trips.length, 0);
+    const nNew = plan.filter(p => p.act === 'create').length;
+    if (!confirm(nTrips + ' sefer düzeltilecek' + (nNew ? ' ve ' + nNew + ' yeni sefer tanımı oluşturulacak' : '') + '. Devam edilsin mi?')) return;
+
+    let mapped = 0, created = 0, seq = 0;
+    plan.forEach(p => {
+      let td = null;
+      if (p.act === 'create') {
+        const name = String(p.g.desc).trim().toLocaleUpperCase('tr-TR');
+        td = data.tripDefs.find(x => x.category === p.g.category && fkNormName(x.name) === fkNormName(name));
+        if (!td) {
+          td = { id: 'tdef_' + Date.now() + '_' + (seq++), name, price: p.price, category: p.g.category, pageId: null };
+          data.tripDefs.push(td); created++;
+        }
+      } else {
+        td = data.tripDefs.find(x => x.id === p.act.slice(4));
+      }
+      if (!td) return;
+      p.g.trips.forEach(t => {
+        const old = t.desc;
+        t.desc = td.name;
+        const drv = data.drivers.find(d => d.id === t.driverId);
+        if (drv && drv.accountId && t.linkedTxId) {
+          const tx = (data.transactions[drv.accountId] || []).find(x => x.id === t.linkedTxId);
+          if (tx && tx.desc === old) tx.desc = td.name;
+        }
+        mapped++;
+      });
+    });
+    if (!save()) { document.getElementById('fkBulkMsg').textContent = 'Kayıt başarısız oldu.'; return; }
+    renderFiyatKontrol();
+    try { renderTripDefs(); } catch (e) {}
+    try { renderTrips(); } catch (e) {}
+    closeModal();
+    alert(mapped + ' sefer düzeltildi' + (created ? ', ' + created + ' yeni sefer tanımı oluşturuldu' : '') + '.');
+  }
+
+  document.getElementById('fkBulkFixBtn').addEventListener('click', openModal);
 })();
 </script>
 </body>
