@@ -2922,6 +2922,28 @@ function upsertCariTxFromKasa(entry) {
 // (entry.fromTxId dolu olanlar) zaten bir cari hareketinden türediği için burada tekrar bir
 // cari hareketi oluşturmaz — aksi halde sonsuz döngü riski doğar.
 // Yön: Satış Faturası → carinin hesabına Borç, Alış Faturası → Alacak, Masraf → Borç (Tür: Masraf).
+// İade faturası hangi tarafa yazılır: tedarikçi carisinde alış faturası (alacak) iade edilince BORÇ, müşteri carisinde satış (borç) iade edilince ALACAK
+function iadeSideOf(entry, acc) {
+  if (entry.type === 'masraf') return 'credit';
+  if (acc && acc.type === 'tedarikci') return 'debit';
+  if (acc && acc.type === 'musteri') return 'credit';
+  return entry.type === 'alis' ? 'debit' : 'credit';
+}
+// Daha önce yanlış tarafa yazılmış iade hareketlerini düzeltir (bir kez yeterli; doğru olanlara dokunmaz)
+function fixIadeCariTx() {
+  let changed = false;
+  (data.taxEntries || []).forEach(e => {
+    if (!(e.amount < 0) || !e.linkedTxId || e.fromTxId) return;
+    const acc = data.accounts.find(a => a.id === e.accountId);
+    if (!acc) return;
+    const tx = (data.transactions[e.accountId] || []).find(t => t.id === e.linkedTxId);
+    if (!tx) return;
+    const want = iadeSideOf(e, acc);
+    const has = Number(tx.debit) > 0 ? 'debit' : 'credit';
+    if (want !== has) { upsertCariTxFromTaxEntry(e); changed = true; }
+  });
+  return changed;
+}
 function upsertCariTxFromTaxEntry(entry) {
   removeLinkedCariTx(entry.linkedTxId);
   entry.linkedTxId = null;
@@ -2940,11 +2962,10 @@ function upsertCariTxFromTaxEntry(entry) {
   if (entry.type === 'alis') credit = totalIncl;
   else if (entry.type === 'masraf') { debit = totalIncl; txType = 'Masraf'; }
   else debit = totalIncl; // satis
-  if (totalIncl < 0) { // iade (eksi tutar): hareket ters tarafa, pozitif tutarla yazılır
+  if (totalIncl < 0) { // iade (eksi tutar): hareket, carinin normal yönünün tersine ve pozitif tutarla yazılır
     const v = -totalIncl;
-    if (entry.type === 'alis') { credit = 0; debit = v; }
-    else if (entry.type === 'masraf') { debit = 0; credit = v; }
-    else { debit = 0; credit = v; }
+    debit = 0; credit = 0;
+    if (iadeSideOf(entry, acc) === 'debit') debit = v; else credit = v;
   }
   const tx = {
     id: 'tx_t_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
@@ -7634,7 +7655,8 @@ const TAX_SECTIONS = [
 ];
 
 function renderVergiTakibi() {
-  if (taxSyncPrintedLog()) save();
+  const _fx = fixIadeCariTx();
+  if (taxSyncPrintedLog() || _fx) save();
   fillSearchableDatalist('taxAccDatalist', data.accounts);
   const list = document.getElementById('taxList');
   const all = data.taxEntries || [];
