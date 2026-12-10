@@ -7997,6 +7997,19 @@ async function invDbPut(store, key, val) {
     tx.onerror = () => { db.close(); rej(tx.error); };
   });
 }
+// Bu cihazdaki (tarayıcıdaki) fatura görseli anahtarları. Veri başka cihazdan/yedekten gelmişse kayıtta docKey olur ama görsel burada olmaz.
+let invDocKeySet = null;
+async function invLoadDocKeys() {
+  try {
+    const db = await invDbOpen();
+    const keys = await new Promise((res, rej) => {
+      const rq = db.transaction('docs', 'readonly').objectStore('docs').getAllKeys();
+      rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+    });
+    db.close();
+    invDocKeySet = new Set(keys.map(String));
+  } catch (e) { console.error(e); invDocKeySet = null; }
+}
 async function invDbGet(store, key) {
   const db = await invDbOpen();
   return new Promise((res, rej) => {
@@ -8351,8 +8364,9 @@ function renderInvImport() {
         ((ettnKey && e.ettn && e.ettn.toLowerCase() === ettnKey) || (noKey && invNoNorm(e.irsaliyeNo) === noKey)));
       item._dupEntries = dupEntries;
       if (dupEntries.length > 0) {
-        st = (item.xmlStripped && dupEntries.some(e => !e.docKey))
-          ? { kind: 'attach', label: 'Zaten var — fatura görseli eklenecek' }
+        const docMissing = !!invDocKeySet && dupEntries.some(e => e.docKey && !invDocKeySet.has(String(e.docKey)));
+        st = (item.xmlStripped && (dupEntries.some(e => !e.docKey) || docMissing))
+          ? { kind: 'attach', label: docMissing ? 'Zaten var — fatura görseli bu cihazda yok, eklenecek' : 'Zaten var — fatura görseli eklenecek' }
           : { kind: 'dup', label: "Vergi Takibi'nde zaten var" };
         // Daha önce içeri aktarılmış ama cariye hareketi işlenmemiş faturalar:
         // "carilere hareket de işle" işaretliyse cariye hareket olarak eklenebilir.
@@ -8445,6 +8459,7 @@ function renderInvImport() {
 document.getElementById('taxImportBtn').addEventListener('click', () => {
   invImportItems = [];
   invImportMeta = { notInvoice: 0, errors: [] };
+  invLoadDocKeys();
   document.getElementById('invImportCariTx').checked = true;
   document.getElementById('invImportFileInfo').textContent = '';
   document.getElementById('invImportDir').value = '';
@@ -8470,6 +8485,7 @@ document.getElementById('invImportFile').addEventListener('change', async (e) =>
   const info = document.getElementById('invImportFileInfo');
   info.textContent = 'Okunuyor...';
   const res = await invReadFiles(files);
+  await invLoadDocKeys();
   const dir = document.getElementById('invImportDir').value;
   res.items.forEach(it => { it.choice = invDefaultChoice(it, dir); });
   invImportItems = invImportItems.concat(res.items);
@@ -8514,7 +8530,7 @@ document.getElementById('invImportConfirm').addEventListener('click', async () =
   let attachedCount = 0;
   attachOnes.forEach(item => {
     if (!item._docKey) return;
-    (item._dupEntries || []).forEach(e => { if (!e.docKey) e.docKey = item._docKey; });
+    (item._dupEntries || []).forEach(e => { if (!e.docKey || (invDocKeySet && !invDocKeySet.has(String(e.docKey)))) e.docKey = item._docKey; });
     attachedCount++;
   });
   const createdAccs = {};
