@@ -796,6 +796,11 @@
         <label style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; cursor:pointer;">
           <input type="checkbox" id="taxHidePrinted" checked /> Yazdırılanları gizle
         </label>
+        <label style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">Ay:
+          <select id="taxMonthSel" style="width:auto; padding:5px 8px; font-size:13px;"><option value="">Tüm aylar</option></select>
+        </label>
+        <button type="button" id="taxMonthPrev" title="Önceki ay" style="padding:4px 9px;">‹</button>
+        <button type="button" id="taxMonthNext" title="Sonraki ay" style="padding:4px 9px;">›</button>
         <span id="taxHiddenInfo" style="font-size:11.5px; color:#8B99AD;"></span>
       </span>
       <span style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -7163,7 +7168,19 @@ function computeTaxMonthlyGroups(entriesOverride) {
 
 let taxSearchQuery = '';
 let taxHidePrinted = true; // varsayılan: yazdırılanlar gizli
+let taxMonth = ''; // '' = tüm aylar, aksi halde 'YYYY-MM'
 let taxPrintSel = new Set();
+function taxMonthOk(e) { return !taxMonth || (e.date || '').slice(0, 7) === taxMonth; }
+function fillTaxMonthSelect() {
+  const sel = document.getElementById('taxMonthSel');
+  if (!sel) return;
+  const months = new Set((data.taxEntries || []).map(e => (e.date || '').slice(0, 7)).filter(Boolean));
+  if (taxMonth) months.add(taxMonth);
+  const keys = [...months].sort().reverse();
+  sel.innerHTML = '<option value="">Tüm aylar</option>' +
+    keys.map(k => `<option value="${k}">${escapeHtml(monthLabelOf(k))}</option>`).join('');
+  sel.value = taxMonth;
+}
 let collapsedTaxSections = new Set();
 
 function taxEntryMatchesSearch(e, q) {
@@ -7243,7 +7260,8 @@ function renderVergiTakibi() {
   const list = document.getElementById('taxList');
   const all = data.taxEntries || [];
   const q = taxSearchQuery.trim().toLocaleLowerCase('tr');
-  const entries = q ? all.filter(e => taxEntryMatchesSearch(e, q)) : all;
+  fillTaxMonthSelect();
+  const entries = all.filter(e => taxMonthOk(e) && (!q || taxEntryMatchesSearch(e, q)));
   const visible = taxHidePrinted ? entries.filter(e => !e.printedAt) : entries;
   const hiddenCount = entries.length - visible.length;
   // Görünmeyen kayıtlar seçili kalmasın
@@ -7255,7 +7273,7 @@ function renderVergiTakibi() {
     return;
   }
   if (entries.length === 0) {
-    list.innerHTML = `<div class="empty">“${escapeHtml(taxSearchQuery.trim())}” için eşleşen kayıt bulunamadı.</div>`;
+    list.innerHTML = `<div class="empty">${q ? '“' + escapeHtml(taxSearchQuery.trim()) + '” için ' : ''}${taxMonth ? escapeHtml(monthLabelOf(taxMonth)) + ' ayında ' : ''}eşleşen kayıt bulunamadı.</div>`;
     return;
   }
 
@@ -7473,9 +7491,25 @@ document.getElementById('taxHidePrinted').addEventListener('change', e => {
   taxHidePrinted = e.target.checked;
   renderVergiTakibi();
 });
+document.getElementById('taxMonthSel').addEventListener('change', e => {
+  taxMonth = e.target.value;
+  renderVergiTakibi();
+});
+function taxMonthStep(d) {
+  const sel = document.getElementById('taxMonthSel');
+  const keys = [...sel.options].map(o => o.value).filter(Boolean); // yeniden eskiye
+  if (!keys.length) return;
+  let i = keys.indexOf(taxMonth);
+  i = i < 0 ? (d > 0 ? keys.length - 1 : 0) : i - d; // › = daha yeni ay
+  if (i < 0 || i >= keys.length) return;
+  taxMonth = keys[i];
+  renderVergiTakibi();
+}
+document.getElementById('taxMonthPrev').addEventListener('click', () => taxMonthStep(-1));
+document.getElementById('taxMonthNext').addEventListener('click', () => taxMonthStep(1));
 document.getElementById('taxSelectAllBtn').addEventListener('click', () => {
   const q = taxSearchQuery.trim().toLocaleLowerCase('tr');
-  let vis = (data.taxEntries || []).filter(e => (!q || taxEntryMatchesSearch(e, q)) && (!taxHidePrinted || !e.printedAt));
+  let vis = (data.taxEntries || []).filter(e => taxMonthOk(e) && (!q || taxEntryMatchesSearch(e, q)) && (!taxHidePrinted || !e.printedAt));
   const allSel = vis.length > 0 && vis.every(e => taxPrintSel.has(e.id));
   vis.forEach(e => { if (allSel) taxPrintSel.delete(e.id); else taxPrintSel.add(e.id); });
   renderVergiTakibi();
