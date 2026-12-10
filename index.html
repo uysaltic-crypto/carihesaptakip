@@ -1088,7 +1088,7 @@
       <label style="font-size:12px; color:#5B6B82;">Alış tarihi</label>
       <input type="date" id="tyreDate" />
       <label style="font-size:12px; color:#5B6B82;">Alındığı firma</label>
-      <input type="text" id="tyreFirm" list="tyreFirmList" placeholder="Lastiği aldığınız firma" />
+      <select id="tyreFirm"></select>
       <label style="font-size:12px; color:#5B6B82;">Marka</label>
       <input type="text" id="tyreBrand" list="tyreBrandList" placeholder="Ör. Michelin, Lassa, Petlas..." />
       <label style="font-size:12px; color:#5B6B82;">Cins</label>
@@ -1118,7 +1118,8 @@
       <textarea id="tyreNote" rows="2" style="resize:vertical; font-family:inherit; font-size:14px; padding:8px 10px; border:1px solid #D5DCE8; border-radius:8px;"></textarea>
       <div id="tyreKmInfo" style="font-size:12.5px; font-weight:600; color:#1D8A5B;"></div>
     </div>
-    <datalist id="tyreFirmList"></datalist><datalist id="tyreBrandList"></datalist><datalist id="tyreKindList"></datalist>
+    <datalist id="tyreBrandList"></datalist><datalist id="tyreKindList"></datalist>
+    <div style="font-size:11.5px; color:#8B99AD; margin:-2px 0 8px;">Km bilgisi, <b>Yakıt Girişi (mazot takibi)</b>'ndeki aracın km kayıtlarından tarihe göre otomatik gelir; isterseniz elle değiştirebilirsiniz. Hâlâ takılı lastiklerin gittiği km, aracın mazot takibindeki son km'sine göre hesaplanır.</div>
     <div class="actions">
       <button id="tyreModalCancel">Vazgeç</button>
       <button id="tyreModalSave" class="primary-btn">Kaydet</button>
@@ -6713,12 +6714,19 @@ function tyreStatusOf(t) {
 // Lastiğin gittiği km: söküldüyse söküldüğü km − takıldığı km; hâlâ takılıysa aracın güncel km'si − takıldığı km
 function tyreKmDriven(t) {
   if (!t.vehicleId || !t.fitKm) return null;
-  if (t.remKm) return { km: Math.max(0, t.remKm - t.fitKm), live: false };
+  const remKm = t.remKm || (t.remDate ? tyreKmAtDate(t.vehicleId, t.remDate) : null);
+  if (remKm) return { km: Math.max(0, remKm - t.fitKm), live: false };
   if (!(t.remDate)) {
     const cur = lastKmOf(t.vehicleId);
     if (cur && cur >= t.fitKm) return { km: cur - t.fitKm, live: true };
   }
   return null;
+}
+// Mazot takibindeki (yakıt girişleri) araç km'si: verilen tarihte veya o tarihten önceki en son kayıt
+function tyreKmAtDate(vehicleId, date) {
+  const logs = data.fuelLogs.filter(l => l.vehicleId === vehicleId && l.km && l.date && l.date <= date);
+  if (logs.length === 0) return null;
+  return logs.reduce((m, l) => l.km > m ? l.km : m, 0);
 }
 function tyreTotalOf(t) { return (Number(t.qty) || 0) * (Number(t.unitPrice) || 0); }
 
@@ -6788,7 +6796,6 @@ function tyreFillDatalists() {
     tyreList().forEach(t => { if (t[key]) set.add(t[key]); });
     return [...set].sort((a, b) => a.localeCompare(b, 'tr')).map(x => `<option value="${escapeHtml(x)}"></option>`).join('');
   };
-  document.getElementById('tyreFirmList').innerHTML = uniq('firm', []);
   document.getElementById('tyreBrandList').innerHTML = uniq('brand', ['Michelin', 'Bridgestone', 'Goodyear', 'Continental', 'Pirelli', 'Lassa', 'Petlas', 'Goodride', 'Hankook', 'Dunlop']);
   document.getElementById('tyreKindList').innerHTML = uniq('kind', ['Çeker', 'Yönlendirici', 'Dorse', 'Dört mevsim', 'Yazlık', 'Kışlık', 'Sıfır', 'Kaplama']);
 }
@@ -6810,14 +6817,21 @@ function openTyreModal(id) {
   editingTyreId = id || null;
   const t = id ? tyreList().find(x => x.id === id) : null;
   tyreFillDatalists();
+  // Alındığı firma: Cariler → Tedarikçiler listesinden seçilir (eski elle yazılmış firma korunur)
+  const sups = data.accounts.filter(a => a.type === 'tedarikci').slice().sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  let fo = '<option value="">— Firma seçin —</option>' + sups.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+  if (t && t.firm && !(t.firmAccId && sups.some(a => a.id === t.firmAccId))) fo += `<option value="__legacy__">${escapeHtml(t.firm)} (tedarikçi listesinde yok)</option>`;
+  document.getElementById('tyreFirm').innerHTML = fo;
+  document.getElementById('tyreFirm').value = t && t.firmAccId && sups.some(a => a.id === t.firmAccId) ? t.firmAccId : (t && t.firm ? '__legacy__' : '');
   document.getElementById('tyreVeh').innerHTML = '<option value="">— Henüz takılmadı (stokta) —</option>' + data.vehicles.map(v => `<option value="${v.id}">${escapeHtml(v.name)}</option>`).join('');
   document.getElementById('tyreModalTitle').textContent = t ? 'Lastik kaydını düzenle' : 'Lastik kaydı ekle';
   const set = (i, v) => { document.getElementById(i).value = (v === undefined || v === null) ? '' : v; };
-  set('tyreDate', t ? t.date : todayStr()); set('tyreFirm', t && t.firm); set('tyreBrand', t && t.brand);
+  set('tyreDate', t ? t.date : todayStr()); set('tyreBrand', t && t.brand);
   set('tyreKind', t && t.kind); set('tyreSize', t && t.size); set('tyreQty', t ? t.qty : '');
   set('tyreUnit', t && t.unitPrice); set('tyreVeh', t && t.vehicleId ? t.vehicleId : '');
   set('tyreFitDate', t && t.fitDate); set('tyreFitKm', t && t.fitKm); set('tyrePos', t && t.pos);
   set('tyreRemDate', t && t.remDate); set('tyreRemKm', t && t.remKm); set('tyreNote', t && t.note);
+  document.getElementById('tyreFitKm').dataset.auto = '0'; document.getElementById('tyreRemKm').dataset.auto = '0';
   tyreUpdateInfo();
   document.getElementById('tyreModalOverlay').style.display = 'flex';
 }
@@ -6825,12 +6839,26 @@ function openTyreModal(id) {
   document.getElementById(i).addEventListener('input', tyreUpdateInfo);
   document.getElementById(i).addEventListener('change', tyreUpdateInfo);
 });
+// Takılma / sökülme km'si, mazot takibindeki aracın km kaydından tarihe göre otomatik gelir (elle değiştirilebilir)
+function tyreAutoKm(which) {
+  const vid = document.getElementById('tyreVeh').value;
+  if (!vid) return;
+  const dEl = document.getElementById(which === 'fit' ? 'tyreFitDate' : 'tyreRemDate');
+  const kEl = document.getElementById(which === 'fit' ? 'tyreFitKm' : 'tyreRemKm');
+  if (!dEl.value) return;
+  if (kEl.value && kEl.dataset.auto !== '1') return;   // elle girilmişse dokunma
+  const k = tyreKmAtDate(vid, dEl.value) || (which === 'fit' ? lastKmOf(vid) : null);
+  if (k) { kEl.value = k; kEl.dataset.auto = '1'; }
+  tyreUpdateInfo();
+}
+['tyreFitKm', 'tyreRemKm'].forEach(i => document.getElementById(i).addEventListener('input', e => { e.target.dataset.auto = '0'; }));
+document.getElementById('tyreFitDate').addEventListener('change', () => tyreAutoKm('fit'));
+document.getElementById('tyreRemDate').addEventListener('change', () => tyreAutoKm('rem'));
 document.getElementById('tyreVeh').addEventListener('change', () => {
-  // Araç seçilince takılma tarihi boşsa bugünü, km boşsa aracın son km'sini öner
   const vid = document.getElementById('tyreVeh').value;
   if (!vid) return;
   if (!document.getElementById('tyreFitDate').value) document.getElementById('tyreFitDate').value = todayStr();
-  if (!document.getElementById('tyreFitKm').value) { const k = lastKmOf(vid); if (k) document.getElementById('tyreFitKm').value = k; }
+  tyreAutoKm('fit'); tyreAutoKm('rem');
   tyreUpdateInfo();
 });
 document.getElementById('newTyreBtn').addEventListener('click', () => openTyreModal(null));
@@ -6845,13 +6873,21 @@ document.getElementById('tyreModalSave').addEventListener('click', () => {
   if (!brand) { alert('Lütfen lastik markasını girin.'); document.getElementById('tyreBrand').focus(); return; }
   if (!qty || qty < 1) { alert('Lütfen adet girin.'); document.getElementById('tyreQty').focus(); return; }
   const vehicleId = g('tyreVeh');
-  const fitKm = n('tyreFitKm'), remKm = n('tyreRemKm'), remDate = g('tyreRemDate'), fitDate = g('tyreFitDate');
+  const firmSel = g('tyreFirm');
+  let firmName = '', firmAccId = '';
+  if (firmSel === '__legacy__') { const old = editingTyreId ? tyreList().find(x => x.id === editingTyreId) : null; firmName = old ? old.firm : ''; firmAccId = ''; }
+  else if (firmSel) { const a = data.accounts.find(x => x.id === firmSel); firmName = a ? a.name : ''; firmAccId = firmSel; }
+  let fitKm = n('tyreFitKm'), remKm = n('tyreRemKm');
+  const remDate = g('tyreRemDate'), fitDate = g('tyreFitDate');
+  // Km boş bırakıldıysa mazot takibindeki aracın km kaydından (tarihe göre) doldurulur
+  if (vehicleId && !fitKm && fitDate) fitKm = tyreKmAtDate(vehicleId, fitDate);
+  if (vehicleId && !remKm && remDate) remKm = tyreKmAtDate(vehicleId, remDate);
   if (!vehicleId && (fitDate || fitKm || remDate || remKm)) { alert('Takılma/sökülme bilgisi girdiyseniz takıldığı aracı da seçin (ya da bu alanları boş bırakın).'); return; }
   if (remKm && fitKm && remKm < fitKm) { alert('Söküldüğü km, takıldığı km\'den küçük olamaz.'); return; }
   if (remDate && fitDate && remDate < fitDate) { alert('Söküldüğü tarih, takılma tarihinden önce olamaz.'); return; }
   const rec = {
     id: editingTyreId || ('tyr_' + Date.now()),
-    date, firm: g('tyreFirm'), brand, kind: g('tyreKind'), size: g('tyreSize'),
+    date, firm: firmName, firmAccId: firmAccId, brand, kind: g('tyreKind'), size: g('tyreSize'),
     qty, unitPrice: n('tyreUnit') || 0,
     vehicleId: vehicleId || '', fitDate: fitDate || '', fitKm: fitKm || null, pos: g('tyrePos'),
     remDate: remDate || '', remKm: remKm || null, note: g('tyreNote')
