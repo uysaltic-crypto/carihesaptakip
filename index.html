@@ -1316,8 +1316,8 @@
       <p id="gdriveStatusText" style="font-size:13px; color:#3A4657; margin:10px 0;"></p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
         <button id="gdriveConnectBtn">Google ile Bağlan</button>
-        <button id="gdriveBackupBtn" class="primary-btn" disabled>Buluta Yedekle</button>
-        <button id="gdriveRestoreBtn" disabled>Buluttan Getir</button>
+        <button id="gdriveBackupBtn" class="primary-btn" disabled>Eşitle / Yedekle (birleştirir)</button>
+        <button id="gdriveRestoreBtn" disabled>Buluttan Getir (üzerine yazar)</button>
       </div>
       <div style="border-top:1px solid #E3E8F0; padding-top:10px; margin:6px 0 12px;">
         <label style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">
@@ -1812,6 +1812,7 @@ function load() {
 
 function save() {
   let ok = true;
+  data._savedAt = Date.now();   // iki cihaz birleştirilirken hangi verinin daha yeni olduğunu anlamak için
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
   catch (e) {
     console.error('Kayıt hatası', e);
@@ -4029,39 +4030,130 @@ async function gdriveFindFile() {
   return null;
 }
 
+// ---- Drive eşitleme: iki cihazdaki (dükkân / ev) veriyi birleştirir; hiçbir tarafın kaydını ezmez ----
+// Mantık: Son eşitlemede bu cihazın bildiği kayıt numaraları ("base") saklanır.
+//  - Sadece bir tarafta olan kayıt: base'de YOKSA yeni eklenmiştir → alınır; base'de VARSA diğer taraf silmiştir → silinir.
+//  - İki tarafta da olup farklı olan kayıt: verisi daha yeni olan tarafın hali alınır (sayılır, özette gösterilir).
+const SYNC_BASE_KEY = 'gdrive-sync-base-v1';
+function syncBaseLoad() {
+  try { return JSON.parse(localStorage.getItem(SYNC_BASE_KEY) || 'null') || { cols: {}, tx: {} }; } catch (e) { return { cols: {}, tx: {} }; }
+}
+function syncBaseFrom(d) {
+  const base = { cols: {}, tx: {} };
+  Object.keys(d).forEach(k => {
+    if (k === 'transactions' || k === 'invoiceFiles') return;
+    const v = d[k];
+    if (Array.isArray(v) && v.length && v.every(x => x && typeof x === 'object' && x.id !== undefined)) base.cols[k] = v.map(x => String(x.id));
+  });
+  Object.keys(d.transactions || {}).forEach(a => { base.tx[a] = (d.transactions[a] || []).map(x => String(x.id)); });
+  return base;
+}
+function syncBaseSave(d) {
+  try { localStorage.setItem(SYNC_BASE_KEY, JSON.stringify(syncBaseFrom(d))); } catch (e) { console.error('Eşitleme kaydı yazılamadı', e); }
+}
+function syncMergeArr(L, R, baseIds, localNewer, stat) {
+  L = Array.isArray(L) ? L : []; R = Array.isArray(R) ? R : [];
+  const base = new Set(baseIds || []);
+  const rMap = new Map(), lMap = new Map();
+  R.forEach(x => { if (x && x.id !== undefined) rMap.set(String(x.id), x); });
+  L.forEach(x => { if (x && x.id !== undefined) lMap.set(String(x.id), x); });
+  const out = [];
+  L.forEach(x => {
+    if (!x || x.id === undefined) { out.push(x); return; }
+    const id = String(x.id);
+    if (rMap.has(id)) {
+      const r = rMap.get(id);
+      if (JSON.stringify(r) === JSON.stringify(x)) out.push(x);
+      else { stat.conflict++; out.push(localNewer ? x : r); }
+    } else if (base.has(id)) stat.removed++;          // diğer cihaz silmiş
+    else { out.push(x); stat.localOnly++; }           // bu cihazda yeni
+  });
+  R.forEach(x => {
+    if (!x || x.id === undefined) { if (x && !L.some(y => JSON.stringify(y) === JSON.stringify(x))) out.push(x); return; }
+    const id = String(x.id);
+    if (lMap.has(id)) return;
+    if (base.has(id)) return;                         // bu cihaz silmiş, geri getirme
+    out.push(x); stat.added++;                        // diğer cihazda yeni
+  });
+  return out;
+}
+function syncMergeData(local, remote) {
+  const stat = { added: 0, localOnly: 0, removed: 0, conflict: 0 };
+  const base = syncBaseLoad();
+  const localNewer = (Number(local._savedAt) || 0) >= (Number(remote._savedAt) || 0);
+  const out = {};
+  const keys = new Set(Object.keys(local).concat(Object.keys(remote)));
+  keys.forEach(k => {
+    if (k === 'invoiceFiles' || k === 'transactions') return;
+    const lv = local[k], rv = remote[k];
+    if (rv === undefined) { out[k] = lv; return; }
+    if (lv === undefined) { out[k] = rv; return; }
+    const isObjArr = a => Array.isArray(a) && a.every(x => x && typeof x === 'object');
+    if (Array.isArray(lv) && Array.isArray(rv)) {
+      if ((lv.length === 0 || isObjArr(lv)) && (rv.length === 0 || isObjArr(rv))) out[k] = syncMergeArr(lv, rv, base.cols[k], localNewer, stat);
+      else out[k] = lv.concat(rv.filter(x => !lv.some(y => JSON.stringify(y) === JSON.stringify(x))));   // metin listeleri: birleşim
+    } else if (lv && rv && typeof lv === 'object' && typeof rv === 'object' && !Array.isArray(lv)) {
+      out[k] = localNewer ? Object.assign({}, rv, lv) : Object.assign({}, lv, rv);
+    } else out[k] = localNewer ? lv : rv;
+  });
+  // Cari hareketleri: birleşmiş cari listesindeki her cari için ayrı birleştirilir
+  out.transactions = {};
+  (out.accounts || []).forEach(a => {
+    const id = a.id;
+    out.transactions[id] = syncMergeArr((local.transactions || {})[id], (remote.transactions || {})[id], (base.tx || {})[id], localNewer, stat);
+  });
+  out._savedAt = Date.now();
+  return { merged: out, stat };
+}
+function syncSummaryText(stat) {
+  const p = [];
+  if (stat.added) p.push('diğer cihazdan ' + stat.added + ' yeni kayıt alındı');
+  if (stat.localOnly) p.push('bu cihazdaki ' + stat.localOnly + ' yeni kayıt buluta eklendi');
+  if (stat.removed) p.push('diğer cihazda silinen ' + stat.removed + ' kayıt kaldırıldı');
+  if (stat.conflict) p.push(stat.conflict + ' kayıt iki cihazda da değişmişti (yeni olan alındı)');
+  return p.length ? p.join('; ') : 'her iki taraf zaten aynıydı';
+}
+const SYNC_DEFAULTS = () => ({ accounts: [], transactions: {}, reminders: [], vehicles: [], fuelLogs: [], drivers: [], trips: [], tripDefs: [], irsaliyeler: [], seferSayfalari: [], genelSeferPageName: 'Genel', taxEntries: [] });
+// Drive'daki yedekle bu cihazı birleştirir, birleşmiş veriyi hem cihaza hem Drive'a yazar. Özet metin döner.
+async function gdriveSyncMerge() {
+  const existing = await gdriveFindFile();
+  let summary = 'Drive\'da yedek yoktu, bu cihazdaki veri yüklendi';
+  if (existing) {
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${existing.id}?alt=media`, { headers: { Authorization: 'Bearer ' + gdriveAccessToken } });
+    if (!res.ok) throw new Error('Drive yedeği okunamadı (HTTP ' + res.status + ')');
+    const remote = stripInvoiceFiles(await res.json()) || {};
+    const r = syncMergeData(data, Object.assign(SYNC_DEFAULTS(), remote));
+    data = Object.assign(SYNC_DEFAULTS(), r.merged);
+    summary = 'Birleştirildi: ' + syncSummaryText(r.stat);
+    save();
+    updateTabStyles(); renderList(); renderReminders(); renderVehicles(); updateAlertBanner(); updateRemBadge();
+    try { if (typeof activeView !== 'undefined') { if (activeView === 'vergitakibi') renderVergiTakibi(); if (activeView === 'bakim') renderMaintenance(); } } catch (e) { console.error(e); }
+  }
+  await gdriveRunBackup();
+  syncBaseSave(data);
+  sessionSynced = true;
+  return summary;
+}
+let sessionSynced = false;
+
 document.getElementById('gdriveBackupBtn').addEventListener('click', () => {
   if (!gdriveAccessToken) return;
-  showConfirm('Mevcut verileriniz buluttaki yedeğin üzerine yazılacak. Devam edilsin mi?', async () => {
-  gdriveSetStatus('Yedekleniyor...');
-  try {
-    const existing = await gdriveFindFile();
-    const content = JSON.stringify(await buildBackupObject());
-    const metadata = { name: GDRIVE_FILENAME, mimeType: 'application/json' };
-    const boundary = 'gdrive_boundary_' + Date.now();
-    const body =
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
-      `--${boundary}\r\nContent-Type: application/json\r\n\r\n${content}\r\n--${boundary}--`;
-    const url = existing
-      ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart`
-      : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`;
-    const res = await fetch(url, {
-      method: existing ? 'PATCH' : 'POST',
-      headers: { Authorization: 'Bearer ' + gdriveAccessToken, 'Content-Type': `multipart/related; boundary=${boundary}` },
-      body
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    gdriveSetStatus('Yedekleme tamamlandı — ' + new Date().toLocaleString('tr-TR'));
-    markBackupDone();
-  } catch (e) {
-    console.error('Google Drive yedekleme hatası', e);
-    gdriveSetStatus('Yedekleme başarısız oldu, lütfen tekrar deneyin.');
-  }
+  showConfirm('Bu cihazdaki veriler, Drive\'daki yedekle BİRLEŞTİRİLİR (hiçbir tarafın kaydı silinmez), sonra birleşmiş hali Drive\'a yazılır. Devam edilsin mi?', async () => {
+    gdriveSetStatus('Birleştiriliyor ve yedekleniyor...');
+    try {
+      const sum = await gdriveSyncMerge();
+      gdriveSetStatus('Eşitleme tamamlandı — ' + new Date().toLocaleString('tr-TR') + '. ' + sum + '.');
+      markBackupDone();
+    } catch (e) {
+      console.error('Google Drive eşitleme hatası', e);
+      gdriveSetStatus('Eşitleme başarısız oldu: ' + (e && e.message ? e.message : 'tekrar deneyin'));
+    }
   });
 });
 
 document.getElementById('gdriveRestoreBtn').addEventListener('click', async () => {
   if (!gdriveAccessToken) return;
-  showConfirm('Buluttaki yedek, bu cihazdaki mevcut verilerin üzerine yazılacak. Devam edilsin mi?', async () => {
+  showConfirm('DİKKAT: Buluttaki yedek, bu cihazdaki mevcut verilerin TAMAMEN ÜZERİNE yazılacak; bu cihazda yedeklenmemiş yeni kayıtlar KAYBOLUR. (Her iki tarafı korumak için bunun yerine "Eşitle / Yedekle" kullanın.) Yine de devam edilsin mi?', async () => {
     gdriveSetStatus('Getiriliyor...');
     try {
       const existing = await gdriveFindFile();
@@ -9495,10 +9587,10 @@ async function autoBackupRun(fromClick) {
       if (!fromClick) return;
       await gdriveEnsureToken();
     }
-    showAutoBackupBanner('☁️ Drive\'a yedekleniyor...');
-    await gdriveRunBackup();
+    showAutoBackupBanner('☁️ Drive ile eşitleniyor...');
+    const sum = await gdriveSyncMerge();
     markBackupDone();
-    showAutoBackupBanner('✅ Yedek alındı — ' + new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }));
+    showAutoBackupBanner('✅ Eşitlendi — ' + new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) + ' (' + escapeHtml(sum) + ')');
     setTimeout(() => { if (autoBackupDue() === false) b.style.display = 'none'; }, 6000);
   } catch (e) {
     console.error('Otomatik yedek hatası', e);
@@ -9514,6 +9606,14 @@ function updateAutoBackupBanner() {
   const b = document.getElementById('autoBackupBanner');
   if (!autoBackupDue()) {
     if (b.textContent.indexOf('Şimdi yedekle') !== -1) b.style.display = 'none';
+    // Açılışta: bu cihaz uzun süredir eşitlenmediyse (ör. dükkânda çalışılıp evde açıldıysa) önce eşitlemeyi öner
+    const s0 = autoBackupSettings();
+    const stale = !s0.lastBackupAt || (Date.now() - new Date(s0.lastBackupAt).getTime() > 2 * 3600 * 1000);
+    if (!sessionSynced && stale && gdriveGetClientId() && !isAllDataEmpty() && Date.now() >= autoBackupDismissedUntil && b.style.display === 'none') {
+      showAutoBackupBanner('☁️ Başka bir cihazda (dükkân/ev) çalıştıysanız, yeni işlem yapmadan önce Drive ile eşitleyin. <button id="syncOpenNowBtn" class="primary-btn" style="margin-left:8px; padding:4px 10px; font-size:12px;">Şimdi eşitle</button> <button id="syncOpenLaterBtn" style="margin-left:4px; padding:4px 10px; font-size:12px;">Sonra</button>');
+      document.getElementById('syncOpenNowBtn').addEventListener('click', () => autoBackupRun(true));
+      document.getElementById('syncOpenLaterBtn').addEventListener('click', () => { autoBackupDismissedUntil = Date.now() + 3600 * 1000; b.style.display = 'none'; });
+    }
     return;
   }
   if (gdriveTokenValid()) { autoBackupRun(false); return; }
