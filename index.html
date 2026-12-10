@@ -7356,6 +7356,7 @@ const TAX_SECTIONS = [
 ];
 
 function renderVergiTakibi() {
+  if (taxSyncPrintedLog()) save();
   fillSearchableDatalist('taxAccDatalist', data.accounts);
   const list = document.getElementById('taxList');
   const all = data.taxEntries || [];
@@ -7513,14 +7514,37 @@ function updateTaxPrintBtn() {
 }
 
 // Aynı faturanın (aynı docKey) tüm KDV kalemlerini birlikte işaretler / işareti kaldırır
+// ---- "Yazdırıldı" hafızası: fatura silinse / yeniden içeri aktarılsa bile yazdırıldığı unutulmaz ----
+// data.taxPrintedLog: { 'satis|fatura-no-normal': 'ISO tarih' }
+function taxPrintKey(e) {
+  const n = invNoNorm(e.irsaliyeNo);
+  return n ? (e.type + '|' + n) : '';
+}
+function taxSyncPrintedLog() {
+  if (!data.taxPrintedLog || typeof data.taxPrintedLog !== 'object') data.taxPrintedLog = {};
+  const log = data.taxPrintedLog;
+  let changed = false;
+  (data.taxEntries || []).forEach(e => {
+    const k = taxPrintKey(e);
+    if (!k) return;
+    if (e.printedAt && !log[k]) { log[k] = e.printedAt; changed = true; }
+    else if (!e.printedAt && log[k]) { e.printedAt = log[k]; changed = true; }
+  });
+  return changed;
+}
 function taxSetPrinted(ids, printed) {
   const keys = new Set();
   const idSet = new Set(ids);
   (data.taxEntries || []).forEach(e => { if (idSet.has(e.id) && e.docKey) keys.add(e.docKey); });
   const now = new Date().toISOString();
+  if (!data.taxPrintedLog || typeof data.taxPrintedLog !== 'object') data.taxPrintedLog = {};
+  const noKeys = new Set();
+  (data.taxEntries || []).forEach(e => { if (idSet.has(e.id)) { const k = taxPrintKey(e); if (k) noKeys.add(k); } });
   (data.taxEntries || []).forEach(e => {
-    if (idSet.has(e.id) || (e.docKey && keys.has(e.docKey))) {
-      if (printed) e.printedAt = now; else delete e.printedAt;
+    const k = taxPrintKey(e);
+    if (idSet.has(e.id) || (e.docKey && keys.has(e.docKey)) || (k && noKeys.has(k))) {
+      if (printed) { e.printedAt = now; if (k) data.taxPrintedLog[k] = now; }
+      else { delete e.printedAt; if (k) delete data.taxPrintedLog[k]; }
     }
   });
   ids.forEach(id => taxPrintSel.delete(id));
