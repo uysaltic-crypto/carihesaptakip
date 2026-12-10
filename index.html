@@ -7249,6 +7249,71 @@ function renderTaxEntryRow(e) {
   </div>`;
 }
 
+// ---- Satış faturası numara takibi: eksik (atlanmış) numara, tekrar eden numara, numarasız fatura uyarısı ----
+function taxInvParse(no) {
+  const s = String(no || '').trim().replace(/\s+/g, '');
+  const m = s.match(/^(.*?)(\d+)$/);
+  if (!m) return null;
+  let pre = m[1].toUpperCase(), d = m[2];
+  if (d.length > 9) { pre += d.slice(0, d.length - 9); d = d.slice(-9); } // GİB formatı: SERİ + YIL + 9 haneli sıra
+  return { pre, seq: parseInt(d, 10), w: d.length };
+}
+function taxInvoiceWarnings() {
+  const ignored = new Set(Array.isArray(data.taxInvIgnore) ? data.taxInvIgnore : []);
+  const sales = (data.taxEntries || []).filter(e => e.type === 'satis');
+  const noNo = [], dup = {}, series = {};
+  sales.forEach(e => {
+    const raw = String(e.irsaliyeNo || '').trim();
+    if (!raw) { noNo.push(e); return; }
+    const k = raw.replace(/\s+/g, '').toUpperCase();
+    (dup[k] = dup[k] || []).push(e);
+    const p = taxInvParse(raw);
+    if (!p) return;
+    const sr = series[p.pre] = series[p.pre] || { seqs: new Map() };
+    sr.seqs.set(p.seq, p.w);
+  });
+  const dups = Object.keys(dup).filter(k => dup[k].length > 1).map(k => ({ no: dup[k][0].irsaliyeNo, items: dup[k] }));
+  const gaps = [];
+  Object.keys(series).forEach(pre => {
+    const seqs = [...series[pre].seqs.keys()].sort((a, b) => a - b);
+    for (let i = 1; i < seqs.length; i++) {
+      const a = seqs[i - 1], b = seqs[i];
+      if (b - a <= 1) continue;
+      const w = series[pre].seqs.get(b), from = a + 1, to = b - 1;
+      const key = pre + '|' + from + '-' + to;
+      if (ignored.has(key)) continue;
+      const f = n => pre + String(n).padStart(w, '0');
+      gaps.push({ key, count: to - from + 1, label: from === to ? f(from) : f(from) + ' – ' + f(to), seriesLast: seqs[seqs.length - 1] });
+    }
+  });
+  return { noNo, dups, gaps, ignoredCount: ignored.size };
+}
+function renderTaxInvoiceWarning() {
+  const w = taxInvoiceWarnings();
+  if (!w.noNo.length && !w.dups.length && !w.gaps.length && !w.ignoredCount) return '';
+  const rows = [];
+  if (w.gaps.length) {
+    const total = w.gaps.reduce((t, g) => t + g.count, 0);
+    const shown = w.gaps.slice(-15).reverse();
+    rows.push(`<div style="margin-top:6px;"><b>Eksik fatura numarası (${total} adet):</b> satış faturaları arasında atlanmış numaralar var. İptal/başka yerden kesilmişse "Yok say" ile kapatın.
+      <div style="margin-top:4px; display:flex; flex-direction:column; gap:4px;">${shown.map(g => `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><span style="font-family:monospace; font-size:12px;">${escapeHtml(g.label)}</span><span style="color:#8B99AD; font-size:11px;">${g.count > 1 ? g.count + ' numara' : '1 numara'}</span><button type="button" class="taxInvIgnoreBtn" data-key="${escapeHtml(g.key)}" style="padding:2px 8px; font-size:11px;">Yok say</button></div>`).join('')}</div>
+      ${w.gaps.length > 15 ? `<div style="font-size:11px; color:#8B99AD; margin-top:4px;">… ve ${w.gaps.length - 15} eski boşluk daha (yalnızca en yeni 15 gösteriliyor)</div>` : ''}</div>`);
+  }
+  if (w.dups.length) {
+    rows.push(`<div style="margin-top:8px;"><b>Aynı numara birden fazla faturada:</b> ${w.dups.map(d => `<span style="font-family:monospace; font-size:12px;">${escapeHtml(d.no)}</span> (${d.items.length}×)`).join(', ')}</div>`);
+  }
+  if (w.noNo.length) {
+    rows.push(`<div style="margin-top:8px;"><b>Fatura numarası girilmemiş ${w.noNo.length} satış faturası var</b> <span style="color:#8B99AD;">(numara takibi bunlar için yapılamıyor; Düzenle ile numarayı girin)</span></div>`);
+  }
+  if (w.ignoredCount) {
+    rows.push(`<div style="margin-top:8px; font-size:11.5px; color:#5B6B82;">${w.ignoredCount} boşluk "yok sayıldı". <a href="#" id="taxInvIgnoreReset" style="color:#A3660F;">Geri al</a></div>`);
+  }
+  const hasWarn = w.noNo.length || w.dups.length || w.gaps.length;
+  return `<div style="margin-bottom:14px; padding:10px 14px; background:${hasWarn ? '#FFF6E0' : '#F1F8F4'}; border:1px solid ${hasWarn ? '#F0D9A0' : '#CFE6D8'}; border-left:4px solid ${hasWarn ? '#E08A1E' : '#1D8A5B'}; border-radius:6px; font-size:12.5px; color:#3A4657;">
+    <div style="font-weight:700; font-size:13.5px; color:${hasWarn ? '#A3660F' : '#1D8A5B'};">${hasWarn ? '⚠ Satış faturası numara takibi' : '✅ Satış fatura numaraları düzgün'}</div>${rows.join('')}
+  </div>`;
+}
+
 const TAX_SECTIONS = [
   { type: 'satis', title: 'Satış Faturaları', color: '#1D8A5B' },
   { type: 'alis', title: 'Alış Faturaları', color: '#C43D33' },
@@ -7333,7 +7398,17 @@ function renderVergiTakibi() {
     ${monthlyHtml}
   </div>`;
 
-  list.innerHTML = sectionsHtml + monthlySection;
+  list.innerHTML = renderTaxInvoiceWarning() + sectionsHtml + monthlySection;
+  list.querySelectorAll('.taxInvIgnoreBtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!Array.isArray(data.taxInvIgnore)) data.taxInvIgnore = [];
+      data.taxInvIgnore.push(btn.dataset.key);
+      save();
+      renderVergiTakibi();
+    });
+  });
+  const _ir = document.getElementById('taxInvIgnoreReset');
+  if (_ir) _ir.addEventListener('click', ev => { ev.preventDefault(); data.taxInvIgnore = []; save(); renderVergiTakibi(); });
 
   document.getElementById('taxHiddenInfo').textContent = hiddenCount ? `${hiddenCount} yazdırılmış kayıt gizli` : '';
   updateTaxPrintBtn();
