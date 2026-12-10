@@ -2875,6 +2875,12 @@ function upsertCariTxFromTaxEntry(entry) {
   if (entry.type === 'alis') credit = totalIncl;
   else if (entry.type === 'masraf') { debit = totalIncl; txType = 'Masraf'; }
   else debit = totalIncl; // satis
+  if (totalIncl < 0) { // iade (eksi tutar): hareket ters tarafa, pozitif tutarla yazılır
+    const v = -totalIncl;
+    if (entry.type === 'alis') { credit = 0; debit = v; }
+    else if (entry.type === 'masraf') { debit = 0; credit = v; }
+    else { debit = 0; credit = v; }
+  }
   const tx = {
     id: 'tx_t_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
     date: entry.date,
@@ -7929,14 +7935,19 @@ function invParseXml(text, fileName) {
   }
   if (otherTax) notes.push('KDV dışı vergi içeriyor (ör. ÖTV/stopaj) — dikkate alınmadı');
 
+  const isIade = typeCode.indexOf('IADE') !== -1;
+  if (isIade) {
+    // İade faturası: tutarlar eksi işlenir (satış iadesi satışı/KDV'yi düşürür; cariye ters yönde hareket yazılır)
+    lines = lines.map(l => Object.assign({}, l, { amount: -Math.abs(l.amount) }));
+    notes.push('İade faturası — tutarlar eksi (düşüş) olarak işlenir');
+  }
   let skipReason = '';
-  if (typeCode.indexOf('IADE') !== -1) skipReason = 'İade faturası — elle girin';
-  else if (currency !== 'TRY' && currency !== 'TRL') skipReason = 'Döviz faturası (' + currency + ') — elle girin';
+  if (currency !== 'TRY' && currency !== 'TRL') skipReason = 'Döviz faturası (' + currency + ') — elle girin';
   else if (lines.length === 0 || !date || !invoiceNo) skipReason = 'Fatura bilgisi eksik';
 
   return { kind: 'invoice', fileName, invoiceNo, ettn, date, typeCode, profile, currency,
     supplier: party('AccountingSupplierParty'), customer: party('AccountingCustomerParty'),
-    lines, notes, skipReason, xsltText, xmlStripped };
+    lines, notes, skipReason, isIade, xsltText, xmlStripped };
 }
 // INV-PARSE-END
 
@@ -8509,7 +8520,7 @@ document.getElementById('invImportConfirm').addEventListener('click', async () =
         id: 'taxe_' + stamp + '_' + (seq++),
         date: item.date,
         type: dir,
-        desc: line.tev ? ('e-Fatura (tevkifatlı: %' + line.origRate + ' KDV, %' + line.tevPct + ' tevkifat)') : (item.lines.length > 1 ? 'e-Fatura (%' + line.rate + ' KDV kalemi)' : 'e-Fatura'),
+        desc: item.isIade ? ('e-Fatura İADE' + (item.lines.length > 1 ? ' (%' + line.rate + ' KDV kalemi)' : '')) : line.tev ? ('e-Fatura (tevkifatlı: %' + line.origRate + ' KDV, %' + line.tevPct + ' tevkifat)') : (item.lines.length > 1 ? 'e-Fatura (%' + line.rate + ' KDV kalemi)' : 'e-Fatura'),
         irsaliyeNo: item.invoiceNo,
         accountId: accId,
         amount: Number(line.amount.toFixed(2)),
