@@ -799,6 +799,17 @@
         <label style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">Ay:
           <select id="taxMonthSel" style="width:auto; padding:5px 8px; font-size:13px;"><option value="">Tüm aylar</option></select>
         </label>
+        <label style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">Sırala:
+          <select id="taxSortSel" style="width:auto; padding:5px 8px; font-size:13px;">
+            <option value="date_desc">Tarih (yeni → eski)</option>
+            <option value="date_asc">Tarih (eski → yeni)</option>
+            <option value="no_asc">Fatura no (artan)</option>
+            <option value="no_desc">Fatura no (azalan)</option>
+            <option value="amount_desc">Tutar (çoktan aza)</option>
+            <option value="amount_asc">Tutar (azdan çoğa)</option>
+            <option value="name_asc">Cari / açıklama (A → Z)</option>
+          </select>
+        </label>
         <button type="button" id="taxMonthPrev" title="Önceki ay" style="padding:4px 9px;">‹</button>
         <button type="button" id="taxMonthNext" title="Sonraki ay" style="padding:4px 9px;">›</button>
         <span id="taxHiddenInfo" style="font-size:11.5px; color:#8B99AD;"></span>
@@ -871,7 +882,7 @@
       <span id="invImportFileInfo" style="font-size:12.5px; color:#5B6B82;"></span>
     </div>
     <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:10px;">
-      <input type="checkbox" id="invImportCariTx" />
+      <input type="checkbox" id="invImportCariTx" checked />
       Seçilen carilere hareket de işle (satış → carinin borcuna, alış → alacağına). Carisinde aynı fatura no'lu hareket varsa tekrar eklenmez.
     </label>
     <div id="invImportSummary" style="font-size:13px; margin-bottom:8px;"></div>
@@ -7168,6 +7179,24 @@ function computeTaxMonthlyGroups(entriesOverride) {
 
 let taxSearchQuery = '';
 let taxHidePrinted = true; // varsayılan: yazdırılanlar gizli
+let taxSort = 'date_desc';
+function taxEntryTotal(e) { return e.amount * (1 + e.vatRate / 100); }
+function taxEntryName(e) {
+  const acc = data.accounts.find(a => a.id === (e.fromAccountId || e.accountId));
+  return (acc ? acc.name : '') || e.desc || '';
+}
+function taxSortCmp(a, b) {
+  const tie = b.date.localeCompare(a.date) || b.id.localeCompare(a.id);
+  switch (taxSort) {
+    case 'date_asc': return a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
+    case 'no_asc': return String(a.irsaliyeNo || '').localeCompare(String(b.irsaliyeNo || ''), 'tr', { numeric: true }) || tie;
+    case 'no_desc': return String(b.irsaliyeNo || '').localeCompare(String(a.irsaliyeNo || ''), 'tr', { numeric: true }) || tie;
+    case 'amount_desc': return (taxEntryTotal(b) - taxEntryTotal(a)) || tie;
+    case 'amount_asc': return (taxEntryTotal(a) - taxEntryTotal(b)) || tie;
+    case 'name_asc': return taxEntryName(a).localeCompare(taxEntryName(b), 'tr') || tie;
+    default: return tie;
+  }
+}
 let taxMonth = ''; // '' = tüm aylar, aksi halde 'YYYY-MM'
 let taxPrintSel = new Set();
 function taxMonthOk(e) { return !taxMonth || (e.date || '').slice(0, 7) === taxMonth; }
@@ -7344,8 +7373,7 @@ function renderVergiTakibi() {
 
   // 1) Üç ayrı başlık: Satış / Alış / Masraf — her biri tarihe göre yeniden eskiye
   const sectionsHtml = TAX_SECTIONS.map(sec => {
-    const items = visible.filter(e => e.type === sec.type)
-      .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    const items = visible.filter(e => e.type === sec.type).sort(taxSortCmp);
     const tMatrah = items.reduce((t, e) => t + e.amount, 0);
     const tKdv = items.reduce((t, e) => t + e.amount * (e.vatRate / 100), 0);
     const collapsed = collapsedTaxSections.has(sec.type);
@@ -7564,6 +7592,10 @@ async function printSelectedTaxInvoices() {
 document.getElementById('taxPrintBtn').addEventListener('click', printSelectedTaxInvoices);
 document.getElementById('taxHidePrinted').addEventListener('change', e => {
   taxHidePrinted = e.target.checked;
+  renderVergiTakibi();
+});
+document.getElementById('taxSortSel').addEventListener('change', e => {
+  taxSort = e.target.value;
   renderVergiTakibi();
 });
 document.getElementById('taxMonthSel').addEventListener('change', e => {
@@ -8378,7 +8410,7 @@ function renderInvImport() {
 document.getElementById('taxImportBtn').addEventListener('click', () => {
   invImportItems = [];
   invImportMeta = { notInvoice: 0, errors: [] };
-  document.getElementById('invImportCariTx').checked = false;
+  document.getElementById('invImportCariTx').checked = true;
   document.getElementById('invImportFileInfo').textContent = '';
   document.getElementById('invImportDir').value = '';
   renderInvImport();
