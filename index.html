@@ -543,6 +543,25 @@
     </div>
     <div class="summary" id="maintSummary"></div>
     <div class="list-wrap" id="maintList" style="margin-bottom:20px;"></div>
+
+    <div id="tyreSection" style="margin-top:28px; padding-top:18px; border-top:2px solid #E7EAF0;">
+      <p style="font-size:13px; color:#5B6B82; margin:0 0 10px;">🛞 <b>Lastik takibi:</b> lastiğin alındığı firma, marka, cins, adet ve birim fiyatını; hangi araca, hangi tarihte ve kaç km'de takıldığını; söküldüğünde kaç km gittiğini kaydedin. Takılı lastiklerin gittiği km, aracın güncel km'sinden otomatik hesaplanır.</p>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:6px 0 8px;">
+        <p style="font-weight:600; font-size:15px; margin:0;">Lastik kayıtları</p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <select id="tyreFilterVeh"></select>
+          <select id="tyreFilterStatus">
+            <option value="">Tüm durumlar</option>
+            <option value="stok">Stokta</option>
+            <option value="takili">Takılı</option>
+            <option value="sokuldu">Söküldü</option>
+          </select>
+          <button id="newTyreBtn" class="primary-btn">+ Lastik ekle</button>
+        </div>
+      </div>
+      <div class="summary" id="tyreSummary"></div>
+      <div class="list-wrap" id="tyreList" style="margin-bottom:20px;"></div>
+    </div>
   </div>
 
   <div id="yakitView" style="display:none;">
@@ -1058,6 +1077,51 @@
     <div class="actions">
       <button id="maintModalCancel">Vazgeç</button>
       <button id="maintModalSave" class="primary-btn">Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="tyreModalOverlay">
+  <div class="modal-box" style="width:480px; max-width:94vw; max-height:90vh; overflow:auto;">
+    <h3 id="tyreModalTitle">Lastik kaydı ekle</h3>
+    <div class="field-group">
+      <label style="font-size:12px; color:#5B6B82;">Alış tarihi</label>
+      <input type="date" id="tyreDate" />
+      <label style="font-size:12px; color:#5B6B82;">Alındığı firma</label>
+      <input type="text" id="tyreFirm" list="tyreFirmList" placeholder="Lastiği aldığınız firma" />
+      <label style="font-size:12px; color:#5B6B82;">Marka</label>
+      <input type="text" id="tyreBrand" list="tyreBrandList" placeholder="Ör. Michelin, Lassa, Petlas..." />
+      <label style="font-size:12px; color:#5B6B82;">Cins</label>
+      <input type="text" id="tyreKind" list="tyreKindList" placeholder="Ör. Çeker, Yönlendirici, Dorse, Kışlık, Sıfır, Kaplama..." />
+      <label style="font-size:12px; color:#5B6B82;">Ebat (isteğe bağlı)</label>
+      <input type="text" id="tyreSize" placeholder="Ör. 315/80 R22.5" />
+      <label style="font-size:12px; color:#5B6B82;">Adet</label>
+      <input type="number" id="tyreQty" min="1" step="1" placeholder="Adet" />
+      <label style="font-size:12px; color:#5B6B82;">Birim fiyat (TL / adet)</label>
+      <input type="number" id="tyreUnit" min="0" step="0.01" placeholder="Bir lastiğin fiyatı (TL)" />
+      <div id="tyreTotalInfo" style="font-size:12.5px; font-weight:600; color:#3A4657; margin:-2px 0 4px;"></div>
+      <div style="border-top:1px dashed #D5DCE8; margin:8px 0 2px; padding-top:8px; font-size:12px; font-weight:700; color:#5B6B82;">Takılma bilgisi (stokta ise boş bırakın)</div>
+      <label style="font-size:12px; color:#5B6B82;">Takıldığı araç</label>
+      <select id="tyreVeh"></select>
+      <label style="font-size:12px; color:#5B6B82;">Takılma tarihi</label>
+      <input type="date" id="tyreFitDate" />
+      <label style="font-size:12px; color:#5B6B82;">Takıldığı km</label>
+      <input type="number" id="tyreFitKm" min="0" step="1" placeholder="Takıldığı km" />
+      <label style="font-size:12px; color:#5B6B82;">Konum (isteğe bağlı)</label>
+      <input type="text" id="tyrePos" placeholder="Ör. Ön, Arka çift, Dorse 1. aks" />
+      <div style="border-top:1px dashed #D5DCE8; margin:8px 0 2px; padding-top:8px; font-size:12px; font-weight:700; color:#5B6B82;">Sökülme bilgisi (hâlâ takılıysa boş bırakın)</div>
+      <label style="font-size:12px; color:#5B6B82;">Söküldüğü tarih</label>
+      <input type="date" id="tyreRemDate" />
+      <label style="font-size:12px; color:#5B6B82;">Söküldüğü km</label>
+      <input type="number" id="tyreRemKm" min="0" step="1" placeholder="Söküldüğü km" />
+      <label style="font-size:12px; color:#5B6B82;">Not</label>
+      <textarea id="tyreNote" rows="2" style="resize:vertical; font-family:inherit; font-size:14px; padding:8px 10px; border:1px solid #D5DCE8; border-radius:8px;"></textarea>
+      <div id="tyreKmInfo" style="font-size:12.5px; font-weight:600; color:#1D8A5B;"></div>
+    </div>
+    <datalist id="tyreFirmList"></datalist><datalist id="tyreBrandList"></datalist><datalist id="tyreKindList"></datalist>
+    <div class="actions">
+      <button id="tyreModalCancel">Vazgeç</button>
+      <button id="tyreModalSave" class="primary-btn">Kaydet</button>
     </div>
   </div>
 </div>
@@ -6509,6 +6573,7 @@ function fillMaintVehSelect(selectId, withAll) {
 }
 
 function renderMaintenance() {
+  try { renderTyres(); } catch (e) { console.error('renderTyres hatası', e); }
   fillMaintVehSelect('maintFilterVeh', true);
   const fVeh = document.getElementById('maintFilterVeh').value;
   let rows = maintList().filter(m => data.vehicles.some(v => v.id === m.vehicleId));
@@ -6630,6 +6695,183 @@ document.getElementById('maintList').addEventListener('click', (e) => {
       save();
       renderMaintenance();
       renderReminders();
+    });
+  }
+});
+
+// ---- Lastik takibi ----
+let editingTyreId = null;
+function tyreList() {
+  if (!Array.isArray(data.tyres)) data.tyres = [];
+  return data.tyres;
+}
+function tyreStatusOf(t) {
+  if (!t.vehicleId) return 'stok';
+  if (t.remDate || t.remKm) return 'sokuldu';
+  return 'takili';
+}
+// Lastiğin gittiği km: söküldüyse söküldüğü km − takıldığı km; hâlâ takılıysa aracın güncel km'si − takıldığı km
+function tyreKmDriven(t) {
+  if (!t.vehicleId || !t.fitKm) return null;
+  if (t.remKm) return { km: Math.max(0, t.remKm - t.fitKm), live: false };
+  if (!(t.remDate)) {
+    const cur = lastKmOf(t.vehicleId);
+    if (cur && cur >= t.fitKm) return { km: cur - t.fitKm, live: true };
+  }
+  return null;
+}
+function tyreTotalOf(t) { return (Number(t.qty) || 0) * (Number(t.unitPrice) || 0); }
+
+function renderTyres() {
+  const vs = document.getElementById('tyreFilterVeh');
+  const prev = vs.value;
+  vs.innerHTML = '<option value="">Tüm araçlar</option>' + data.vehicles.map(v => `<option value="${v.id}">${escapeHtml(v.name)}</option>`).join('');
+  if (prev && data.vehicles.some(v => v.id === prev)) vs.value = prev;
+  const fVeh = vs.value, fSt = document.getElementById('tyreFilterStatus').value;
+  let rows = tyreList().filter(t => !t.vehicleId || data.vehicles.some(v => v.id === t.vehicleId));
+  if (fVeh) rows = rows.filter(t => t.vehicleId === fVeh);
+  if (fSt) rows = rows.filter(t => tyreStatusOf(t) === fSt);
+  rows = rows.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+  const qtyAll = rows.reduce((s, t) => s + (Number(t.qty) || 0), 0);
+  const totalAll = rows.reduce((s, t) => s + tyreTotalOf(t), 0);
+  const mounted = rows.filter(t => tyreStatusOf(t) === 'takili').reduce((s, t) => s + (Number(t.qty) || 0), 0);
+  const stock = rows.filter(t => tyreStatusOf(t) === 'stok').reduce((s, t) => s + (Number(t.qty) || 0), 0);
+  const fin = rows.filter(t => { const d = tyreKmDriven(t); return d && !d.live && d.km > 0; });
+  const avgKm = fin.length ? Math.round(fin.reduce((s, t) => s + tyreKmDriven(t).km * (Number(t.qty) || 1), 0) / fin.reduce((s, t) => s + (Number(t.qty) || 1), 0)) : 0;
+  document.getElementById('tyreSummary').innerHTML = `
+    <div class="card"><p class="label">🛞 Toplam lastik adedi</p><p class="value">${qtyAll}</p></div>
+    <div class="card"><p class="label">Toplam lastik tutarı</p><p class="value">${fmt(totalAll)}</p></div>
+    <div class="card"><p class="label">Takılı / Stokta (adet)</p><p class="value">${mounted} / ${stock}</p></div>
+    <div class="card"><p class="label">Ortalama gittiği km (sökülenler)</p><p class="value">${avgKm ? avgKm.toLocaleString('tr-TR') + ' km' : '—'}</p></div>`;
+
+  const list = document.getElementById('tyreList');
+  if (rows.length === 0) { list.innerHTML = `<div class="empty">Henüz lastik kaydı yok.</div>`; return; }
+  const kmf = n => n ? Number(n).toLocaleString('tr-TR') + ' km' : '—';
+  const badge = { stok: ['Stokta', '#5B6B82', '#EEF1F6'], takili: ['Takılı', '#1D8A5B', '#E6F4EC'], sokuldu: ['Söküldü', '#A3660F', '#FDF1DF'] };
+  list.innerHTML = rows.map(t => {
+    const v = data.vehicles.find(x => x.id === t.vehicleId);
+    const st = tyreStatusOf(t), b = badge[st];
+    const d = tyreKmDriven(t);
+    const perKm = d && d.km > 0 && t.unitPrice ? (t.unitPrice / d.km) : 0;
+    const title = [t.brand, t.kind, t.size].filter(Boolean).map(escapeHtml).join(' · ') || 'Lastik';
+    return `<div class="rem-row">
+      <div class="fuel-card-body">
+        <div class="fuel-card-top">
+          <span class="rem-desc" style="font-weight:600;">🛞 ${title} <span style="font-size:11px; font-weight:600; color:${b[1]}; background:${b[2]}; border-radius:8px; padding:1px 7px; margin-left:4px;">${b[0]}</span></span>
+          <span class="rem-date">${t.date ? fmtDate(t.date) : '—'}</span>
+        </div>
+        <div class="fuel-metrics">
+          <div><span class="fm-lbl">Alındığı firma</span><span class="fm-val" style="font-weight:500;">${t.firm ? escapeHtml(t.firm) : '—'}</span></div>
+          <div><span class="fm-lbl">Adet</span><span class="fm-val">${t.qty || '—'}</span></div>
+          <div><span class="fm-lbl">Birim fiyat</span><span class="fm-val">${t.unitPrice ? fmt(t.unitPrice) : '—'}</span></div>
+          <div><span class="fm-lbl">Toplam</span><span class="fm-val">${tyreTotalOf(t) ? fmt(tyreTotalOf(t)) : '—'}</span></div>
+          <div><span class="fm-lbl">Takıldığı araç</span><span class="fm-val" style="font-weight:500;">${v ? escapeHtml(v.name) : '—'}${t.pos ? ' <span style="color:#8B99AD;">(' + escapeHtml(t.pos) + ')</span>' : ''}</span></div>
+          <div><span class="fm-lbl">Takılma tarihi / km</span><span class="fm-val">${t.fitDate ? fmtDate(t.fitDate) : '—'} · ${kmf(t.fitKm)}</span></div>
+          <div><span class="fm-lbl">Söküldüğü tarih / km</span><span class="fm-val">${t.remDate ? fmtDate(t.remDate) : '—'} · ${kmf(t.remKm)}</span></div>
+          <div><span class="fm-lbl">Gittiği km</span><span class="fm-val" style="color:#1D8A5B;">${d ? d.km.toLocaleString('tr-TR') + ' km' + (d.live ? ' <span style="font-weight:500; color:#8B99AD; font-size:11px;">(devam ediyor)</span>' : '') : '—'}</span></div>
+          ${perKm ? `<div><span class="fm-lbl">Lastik başı TL/km</span><span class="fm-val">${perKm.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>` : ''}
+          ${t.note ? `<div><span class="fm-lbl">Not</span><span class="fm-val" style="font-weight:500; white-space:pre-wrap;">${escapeHtml(t.note)}</span></div>` : ''}
+        </div>
+      </div>
+      <div class="rem-actions">
+        <button class="tyreEditBtn" data-id="${t.id}">Düzenle</button>
+        <button class="tyreDelBtn" data-id="${t.id}">Sil</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function tyreFillDatalists() {
+  const uniq = (key, defs) => {
+    const set = new Set(defs);
+    tyreList().forEach(t => { if (t[key]) set.add(t[key]); });
+    return [...set].sort((a, b) => a.localeCompare(b, 'tr')).map(x => `<option value="${escapeHtml(x)}"></option>`).join('');
+  };
+  document.getElementById('tyreFirmList').innerHTML = uniq('firm', []);
+  document.getElementById('tyreBrandList').innerHTML = uniq('brand', ['Michelin', 'Bridgestone', 'Goodyear', 'Continental', 'Pirelli', 'Lassa', 'Petlas', 'Goodride', 'Hankook', 'Dunlop']);
+  document.getElementById('tyreKindList').innerHTML = uniq('kind', ['Çeker', 'Yönlendirici', 'Dorse', 'Dört mevsim', 'Yazlık', 'Kışlık', 'Sıfır', 'Kaplama']);
+}
+function tyreUpdateInfo() {
+  const q = parseFloat(document.getElementById('tyreQty').value) || 0;
+  const u = parseFloat(document.getElementById('tyreUnit').value) || 0;
+  document.getElementById('tyreTotalInfo').textContent = q && u ? 'Toplam tutar: ' + fmt(q * u) : '';
+  const vid = document.getElementById('tyreVeh').value;
+  const fk = parseFloat(document.getElementById('tyreFitKm').value) || 0;
+  const rk = parseFloat(document.getElementById('tyreRemKm').value) || 0;
+  const info = document.getElementById('tyreKmInfo');
+  if (vid && fk && rk && rk >= fk) info.textContent = 'Gittiği km: ' + (rk - fk).toLocaleString('tr-TR') + ' km';
+  else if (vid && fk && !rk && !document.getElementById('tyreRemDate').value) {
+    const cur = lastKmOf(vid);
+    info.textContent = cur && cur >= fk ? 'Şu ana kadar gittiği km: ' + (cur - fk).toLocaleString('tr-TR') + ' km (aracın güncel km\'sine göre)' : '';
+  } else info.textContent = '';
+}
+function openTyreModal(id) {
+  editingTyreId = id || null;
+  const t = id ? tyreList().find(x => x.id === id) : null;
+  tyreFillDatalists();
+  document.getElementById('tyreVeh').innerHTML = '<option value="">— Henüz takılmadı (stokta) —</option>' + data.vehicles.map(v => `<option value="${v.id}">${escapeHtml(v.name)}</option>`).join('');
+  document.getElementById('tyreModalTitle').textContent = t ? 'Lastik kaydını düzenle' : 'Lastik kaydı ekle';
+  const set = (i, v) => { document.getElementById(i).value = (v === undefined || v === null) ? '' : v; };
+  set('tyreDate', t ? t.date : todayStr()); set('tyreFirm', t && t.firm); set('tyreBrand', t && t.brand);
+  set('tyreKind', t && t.kind); set('tyreSize', t && t.size); set('tyreQty', t ? t.qty : '');
+  set('tyreUnit', t && t.unitPrice); set('tyreVeh', t && t.vehicleId ? t.vehicleId : '');
+  set('tyreFitDate', t && t.fitDate); set('tyreFitKm', t && t.fitKm); set('tyrePos', t && t.pos);
+  set('tyreRemDate', t && t.remDate); set('tyreRemKm', t && t.remKm); set('tyreNote', t && t.note);
+  tyreUpdateInfo();
+  document.getElementById('tyreModalOverlay').style.display = 'flex';
+}
+['tyreQty', 'tyreUnit', 'tyreVeh', 'tyreFitKm', 'tyreRemKm', 'tyreRemDate'].forEach(i => {
+  document.getElementById(i).addEventListener('input', tyreUpdateInfo);
+  document.getElementById(i).addEventListener('change', tyreUpdateInfo);
+});
+document.getElementById('tyreVeh').addEventListener('change', () => {
+  // Araç seçilince takılma tarihi boşsa bugünü, km boşsa aracın son km'sini öner
+  const vid = document.getElementById('tyreVeh').value;
+  if (!vid) return;
+  if (!document.getElementById('tyreFitDate').value) document.getElementById('tyreFitDate').value = todayStr();
+  if (!document.getElementById('tyreFitKm').value) { const k = lastKmOf(vid); if (k) document.getElementById('tyreFitKm').value = k; }
+  tyreUpdateInfo();
+});
+document.getElementById('newTyreBtn').addEventListener('click', () => openTyreModal(null));
+document.getElementById('tyreModalCancel').addEventListener('click', () => { document.getElementById('tyreModalOverlay').style.display = 'none'; });
+document.getElementById('tyreFilterVeh').addEventListener('change', renderTyres);
+document.getElementById('tyreFilterStatus').addEventListener('change', renderTyres);
+document.getElementById('tyreModalSave').addEventListener('click', () => {
+  const g = i => document.getElementById(i).value.trim();
+  const n = i => { const x = parseFloat(document.getElementById(i).value); return isFinite(x) ? x : null; };
+  const date = g('tyreDate'), brand = g('tyreBrand'), qty = n('tyreQty');
+  if (!date) { alert('Lütfen alış tarihini girin.'); return; }
+  if (!brand) { alert('Lütfen lastik markasını girin.'); document.getElementById('tyreBrand').focus(); return; }
+  if (!qty || qty < 1) { alert('Lütfen adet girin.'); document.getElementById('tyreQty').focus(); return; }
+  const vehicleId = g('tyreVeh');
+  const fitKm = n('tyreFitKm'), remKm = n('tyreRemKm'), remDate = g('tyreRemDate'), fitDate = g('tyreFitDate');
+  if (!vehicleId && (fitDate || fitKm || remDate || remKm)) { alert('Takılma/sökülme bilgisi girdiyseniz takıldığı aracı da seçin (ya da bu alanları boş bırakın).'); return; }
+  if (remKm && fitKm && remKm < fitKm) { alert('Söküldüğü km, takıldığı km\'den küçük olamaz.'); return; }
+  if (remDate && fitDate && remDate < fitDate) { alert('Söküldüğü tarih, takılma tarihinden önce olamaz.'); return; }
+  const rec = {
+    id: editingTyreId || ('tyr_' + Date.now()),
+    date, firm: g('tyreFirm'), brand, kind: g('tyreKind'), size: g('tyreSize'),
+    qty, unitPrice: n('tyreUnit') || 0,
+    vehicleId: vehicleId || '', fitDate: fitDate || '', fitKm: fitKm || null, pos: g('tyrePos'),
+    remDate: remDate || '', remKm: remKm || null, note: g('tyreNote')
+  };
+  const list = tyreList();
+  if (editingTyreId) { const i = list.findIndex(x => x.id === editingTyreId); if (i >= 0) list[i] = rec; else list.push(rec); }
+  else list.push(rec);
+  if (!save()) return;
+  document.getElementById('tyreModalOverlay').style.display = 'none';
+  renderTyres();
+});
+document.getElementById('tyreList').addEventListener('click', (e) => {
+  const ed = e.target.closest('.tyreEditBtn');
+  if (ed) { openTyreModal(ed.dataset.id); return; }
+  const del = e.target.closest('.tyreDelBtn');
+  if (del) {
+    showConfirm('Bu lastik kaydını silmek istediğinize emin misiniz?', () => {
+      data.tyres = tyreList().filter(x => x.id !== del.dataset.id);
+      save();
+      renderTyres();
     });
   }
 });
