@@ -11213,6 +11213,44 @@ document.getElementById('remList').addEventListener('click', e => {
     return newV + ' yeni araç, ' + newF + ' yakıt kaydı aktarıldı' + (skip ? ' (' + skip + ' kayıt zaten vardı)' : '') + '.';
   }
 
+  /* ---------- Cari programdaki yakıt kayıtlarını Mazot Takip'e gönder (çift kayıt oluşturmaz) ---------- */
+  async function exportMazot() {
+    function normPlate(s) {
+      s = String(s || '').toLocaleUpperCase('en-US').replace(/\s+/g, ' ').trim();
+      var m = s.replace(/ /g, '').match(/^(\d{2})([A-Z]{1,3})(\d{2,4})$/);
+      return m ? m[1] + ' ' + m[2] + ' ' + m[3] : s;
+    }
+    function plateId(p) { return p.replace(/[^A-Za-z0-9]+/g, '-'); }
+    var okPlate = function (p) { return /^\d{2} [A-Z]{1,3} \d{2,4}$/.test(p); };
+    var mv = await FB.getDocs(FB.collection(FB.db, 'vehicles')), mf = await FB.getDocs(FB.collection(FB.db, 'fuel'));
+    var haveV = {}, haveF = {};
+    mv.docs.forEach(function (d) { haveV[d.id] = 1; });
+    mf.docs.forEach(function (d) { haveF[d.id] = 1; });
+    var vById = {}; (data.vehicles || []).forEach(function (v) { vById[v.id] = v; });
+    var ops = [], newV = 0, newF = 0, dup = 0, bad = 0, badNames = {}, addedV = {};
+    (data.fuelLogs || []).forEach(function (l) {
+      if (String(l.id).indexOf('fl_mz_') === 0) return;                       // zaten Mazot Takip'ten gelmiş
+      var v = vById[l.vehicleId], plate = v ? normPlate(v.name) : '';
+      var tl = Number(l.amount), lt = Number(l.liters);
+      if (!v || !okPlate(plate)) { bad++; if (v && v.name) badNames[v.name] = 1; return; }
+      if (!/^\d{4}-\d{2}-\d{2}/.test(String(l.date || '')) || !(tl > 0) || !(lt > 0)) { bad++; return; }
+      var fid = 'fc_' + String(l.id).replace(/[^A-Za-z0-9_-]/g, '');
+      if (haveF[fid]) { dup++; return; }
+      var vid = plateId(plate);
+      if (!haveV[vid] && !addedV[vid]) { addedV[vid] = 1; newV++; ops.push(['vehicles', vid, { id: vid, plate: plate, label: '', startKm: v.baseKm == null ? null : v.baseKm }]); }
+      ops.push(['fuel', fid, { id: fid, plate: plate, date: String(l.date).slice(0, 10), tl: tl, litre: lt, km: (l.km == null || isNaN(Number(l.km))) ? null : Number(l.km), partial: !!l.partial, note: l.note || '', createdAt: Date.now() }]);
+      newF++;
+    });
+    for (var i = 0; i < ops.length; i += 400) {
+      var bt = FB.writeBatch(FB.db);
+      ops.slice(i, i + 400).forEach(function (o) { bt.set(FB.doc(FB.db, o[0], o[1]), o[2]); });
+      await bt.commit();
+    }
+    var names = Object.keys(badNames);
+    return newV + ' yeni araç, ' + newF + ' yakıt kaydı Mazot Takip\'e gönderildi' + (dup ? ' (' + dup + ' kayıt zaten vardı)' : '') +
+      (bad ? '; ' + bad + ' kayıt atlandı (plaka biçimi, tarih, tutar veya litre eksik/uygun değil' + (names.length ? ': ' + names.slice(0, 5).join(', ') : '') + ')' : '') + '.';
+  }
+
   /* ---------- küçük arayüz ---------- */
   var chip, panel;
   var COLORS = { off: '#64748b', ok: '#15803d', busy: '#b45309', err: '#b91c1c' };
@@ -11241,7 +11279,8 @@ document.getElementById('remList').addEventListener('click', e => {
       h += '<p style="margin:0 0 6px"><b>' + esc(user.email) + '</b><br><span style="color:#475569">' + (canEdit ? 'Düzenleyici hesap (okur ve yazar)' : 'İzleyici hesap (salt okunur)') + '</span></p>' +
         '<p style="margin:0 0 10px;color:' + (state === 'err' ? '#b91c1c' : '#475569') + '">' + esc(LABEL[state]) + (info ? ' — ' + esc(info) : '') + (skipped ? '<br>' + skipped + ' kayıt boyutu nedeniyle buluta gönderilmedi.' : '') + '</p>';
       if (canEdit) h += '<button id="fbx-now" style="width:100%;padding:9px;margin-bottom:8px;border:1px solid #0f5e63;border-radius:6px;background:#fff;color:#0f5e63;cursor:pointer">Şimdi eşitle</button>' +
-        '<button id="fbx-mz" style="width:100%;padding:9px;margin-bottom:8px;border:1px solid #0f5e63;border-radius:6px;background:#fff;color:#0f5e63;cursor:pointer">Mazot Takip kayıtlarını içe aktar</button>';
+        '<button id="fbx-mz" style="width:100%;padding:9px;margin-bottom:8px;border:1px solid #0f5e63;border-radius:6px;background:#fff;color:#0f5e63;cursor:pointer">Mazot Takip kayıtlarını içe aktar</button>' +
+        '<button id="fbx-mzx" style="width:100%;padding:9px;margin-bottom:8px;border:1px solid #0f5e63;border-radius:6px;background:#fff;color:#0f5e63;cursor:pointer">Cari yakıt kayıtlarını Mazot Takip\'e gönder</button>';
       h += '<button id="fbx-out" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer">Çıkış yap</button>';
     }
     h += '</div>';
@@ -11258,6 +11297,10 @@ document.getElementById('remList').addEventListener('click', e => {
     }
     if ($('fbx-out')) $('fbx-out').onclick = async function () { await FB.signOut(FB.auth); };
     if ($('fbx-now')) $('fbx-now').onclick = function () { clearTimeout(pushTimer); push(); };
+    if ($('fbx-mzx')) $('fbx-mzx').onclick = async function () {
+      var b = $('fbx-mzx'); b.disabled = true; b.textContent = 'Gönderiliyor…';
+      try { var r = await exportMazot(); toast(r); setState('ok', r); } catch (e) { setState('err', errText(e)); }
+    };
     if ($('fbx-mz')) $('fbx-mz').onclick = async function () {
       var b = $('fbx-mz'); b.disabled = true; b.textContent = 'Aktarılıyor…';
       try { var r = await importMazot(); toast(r); setState('ok', r); } catch (e) { setState('err', errText(e)); }
