@@ -7323,12 +7323,25 @@ function computeHareketKontrol() {
     // Vergi Takibi'nden girilen veya "Vergi Takibi'ne aktar" işaretli hareketlerde bilinir; oranı bilinmeyen hareketler karşılaştırmaya girmez.
     const hasMixedRates = (g) => {
       const rates = new Set();
+      const add = (r) => { if (r !== '' && r != null && isFinite(Number(r))) rates.add(Number(r)); };
       g.forEach(t => {
-        // Vergi Takibi'nden girilen faturanın cari hareketi: oran o kayıttan okunur.
-        const te = t.fromTaxEntryId ? (data.taxEntries || []).find(e => e.id === t.fromTaxEntryId) : null;
-        if (te && te.vatRate != null) { rates.add(Number(te.vatRate)); return; }
-        if (t.kdvTransfer && t.kdvRate !== '' && t.kdvRate != null) rates.add(Number(t.kdvRate));
+        // 1) Vergi Takibi'nden girilen/aktarılan faturanın cari hareketi: oran o kayıttan okunur.
+        const teId = t.fromTaxEntryId || t.taxEntryId;
+        const te = teId ? (data.taxEntries || []).find(e => e.id === teId) : null;
+        if (te && te.vatRate != null) add(te.vatRate);
+        // 2) Açıklamada "(%1 KDV kalemi)" gibi oran yazıyorsa oradan
+        const m = /%\s*(\d+(?:[.,]\d+)?)\s*KDV/i.exec(t.desc || '');
+        if (m) add(m[1].replace(',', '.'));
+        // 3) Hareketin kendi KDV oranı (KDV aktarımı işaretli veya vergi kaydından gelen)
+        if (t.kdvTransfer || t.fromTaxEntryId || t.taxEntryId) add(t.kdvRate);
       });
+      // 4) Aynı cari + aynı fatura numaralı Vergi Takibi kayıtlarında farklı oranlar varsa da çok oranlı fatura sayılır
+      if (rates.size < 2) {
+        const key = irsKeyOf(String(g[0].irsaliyeNo || '').trim());
+        (data.taxEntries || []).forEach(e => {
+          if (e.accountId === acc.id && e.irsaliyeNo && irsKeyOf(String(e.irsaliyeNo).trim()) === key && e.vatRate != null) add(e.vatRate);
+        });
+      }
       return rates.size > 1;
     };
     const dupGroups = Object.values(groups)
