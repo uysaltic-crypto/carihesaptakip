@@ -10974,5 +10974,319 @@ document.getElementById('remList').addEventListener('click', e => {
   document.getElementById('fkBulkFixBtn').addEventListener('click', openModal);
 })();
 </script>
+<!-- ===== BULUT SENKRON (Firebase) — Mazot Takip ile aynı Firebase projesi; giriş + canlı senkron ===== -->
+<script>
+(function () {
+  'use strict';
+  var FIREBASE_CONFIG = {
+    apiKey: "AIzaSyBJ_UC1vfmckCI9joZ4CDn3HgDM0dDCKWc",
+    authDomain: "mazottakip-e3b29.firebaseapp.com",
+    projectId: "mazottakip-e3b29",
+    appId: "1:182092660613:web:104084068db1920c778eec"
+  };
+  var ADMIN_EMAIL = "uysaltic@gmail.com";   // düzenleyebilen hesap; diğer giriş yapanlar izleyicidir (salt okunur)
+  var COL = 'cari';                          // Firestore koleksiyonu (Mazot'un vehicles/fuel koleksiyonlarına dokunmaz)
+  var SYNCED_KEY = 'cari-fb-synced-v1';
+  var COLS = ['accounts','reminders','vehicles','fuelLogs','drivers','trips','tripDefs','irsaliyeler','seferSayfalari','taxEntries'];
+  var SKIP = { invoiceFiles: 1, _savedAt: 1, transactions: 1 };
+  var IMG_RE = /PolicyImg$/;
+  var MAXDOC = 900000;
+
+  var FB = null, user = null, canEdit = false, unsub = null, ready = false, applying = false;
+  var remoteDocs = new Map(), synced = {}, pushTimer = null, state = 'off', info = '', skipped = 0, origSave = null;
+
+  function enc(s) { return encodeURIComponent(String(s)).replace(/~/g, '%7E'); }
+  function dec(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+  function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + '.' + s.length; }
+  function loadSynced() { try { synced = JSON.parse(localStorage.getItem(SYNCED_KEY) || '{}') || {}; } catch (e) { synced = {}; } }
+  function saveSynced() { try { localStorage.setItem(SYNCED_KEY, JSON.stringify(synced)); } catch (e) {} }
+
+  /* ---------- yerel veri <-> belge dönüşümü ---------- */
+  function stripRec(k, o) {
+    if (k !== 'vehicles') return o;
+    var c = Object.assign({}, o);
+    Object.keys(c).forEach(function (x) { if (IMG_RE.test(x)) delete c[x]; });
+    return c;
+  }
+  function isIdArr(v) { return Array.isArray(v) && v.length && v.every(function (x) { return x && typeof x === 'object' && x.id !== undefined; }); }
+  function colKeys() {
+    var s = {}; COLS.forEach(function (k) { s[k] = 1; });
+    Object.keys(data).forEach(function (k) { if (!SKIP[k] && isIdArr(data[k])) s[k] = 1; });
+    return Object.keys(s);
+  }
+  function localDocs() {
+    var m = new Map(), cols = colKeys(), colSet = {}; cols.forEach(function (k) { colSet[k] = 1; });
+    skipped = 0;
+    function put(id, k, o, acc) {
+      var j = JSON.stringify(k === 'tx' ? o : stripRec(k, o));
+      if (j.length > MAXDOC) { skipped++; return; }
+      var d = { k: k, j: j }; if (acc !== undefined) d.acc = String(acc);
+      m.set(id, d);
+    }
+    cols.forEach(function (k) {
+      (Array.isArray(data[k]) ? data[k] : []).forEach(function (o) { if (o && typeof o === 'object' && o.id !== undefined) put(k + '~' + enc(o.id), k, o); else skipped++; });
+    });
+    var tx = data.transactions || {};
+    Object.keys(tx).forEach(function (a) {
+      (tx[a] || []).forEach(function (o) { if (o && o.id !== undefined) put('tx~' + enc(a) + '~' + enc(o.id), 'tx', o, a); else skipped++; });
+    });
+    var meta = {};
+    Object.keys(data).forEach(function (k) { if (!SKIP[k] && !colSet[k]) meta[k] = data[k]; });
+    var mj = JSON.stringify(meta);
+    if (mj.length <= MAXDOC) m.set('meta~settings', { k: 'meta', j: mj });
+    return m;
+  }
+  function upsert(arr, o, k) {
+    var i = -1; for (var x = 0; x < arr.length; x++) { if (arr[x] && String(arr[x].id) === String(o.id)) { i = x; break; } }
+    if (i >= 0) {
+      if (k === 'vehicles') Object.keys(arr[i]).forEach(function (f) { if (IMG_RE.test(f) && !(f in o)) o[f] = arr[i][f]; });
+      arr[i] = o;
+    } else arr.push(o);
+  }
+  function applyDoc(id, d) {
+    var o; try { o = JSON.parse(d.j); } catch (e) { return; }
+    if (d.k === 'meta') { Object.keys(o).forEach(function (key) { data[key] = o[key]; }); return; }
+    if (d.k === 'tx') { data.transactions = data.transactions || {}; var a = d.acc; data.transactions[a] = data.transactions[a] || []; upsert(data.transactions[a], o, 'tx'); return; }
+    if (!Array.isArray(data[d.k])) data[d.k] = [];
+    upsert(data[d.k], o, d.k);
+  }
+  function removeLocal(id) {
+    var p = id.split('~');
+    if (p[0] === 'meta') return;
+    if (p[0] === 'tx') { var acc = dec(p[1]), tid = dec(p[2]); if (data.transactions && data.transactions[acc]) data.transactions[acc] = data.transactions[acc].filter(function (x) { return String(x.id) !== tid; }); return; }
+    var k = p[0], rid = dec(p[1]);
+    if (Array.isArray(data[k])) data[k] = data[k].filter(function (x) { return !(x && String(x.id) === rid); });
+  }
+  function applyAllRemote() {
+    var imgs = {};
+    (data.vehicles || []).forEach(function (v) { var o = {}; Object.keys(v).forEach(function (f) { if (IMG_RE.test(f)) o[f] = v[f]; }); imgs[String(v.id)] = o; });
+    colKeys().forEach(function (k) { data[k] = []; });
+    data.transactions = {};
+    remoteDocs.forEach(function (d, id) { applyDoc(id, d); });
+    // araç görselleri bulutta tutulmaz: yereldekileri geri koy
+    (data.vehicles || []).forEach(function (v) { var o = imgs[String(v.id)]; if (o) Object.keys(o).forEach(function (f) { if (!(f in v)) v[f] = o[f]; }); });
+  }
+
+  /* ---------- arayüz yenileme ---------- */
+  var RENDERS = ['renderTxTypeList','renderPayMethodList','updateTabStyles','renderList','renderReminders','updateRemBadge','renderVehicles','updateAlertBanner','renderIrsaliyeler','renderIrsaliyeKontrol','renderTripDefs','renderTrips','renderDrivers','renderFuelLogs','renderFuelReport','renderPerKmCompare','renderMaintenance','renderTyres','renderFiyatKontrol','renderVergiTakibi','renderKasaSummary','renderKasa','renderCheques','updateHareketKontrolBadge','updateIrsKontrolBadge','updateEmptyDataBanner','refreshDetail'];
+  function refreshUI() {
+    RENDERS.forEach(function (n) { try { if (typeof window[n] === 'function') window[n](); } catch (e) { console.error('Yenileme', n, e); } });
+  }
+  function localCommit() { applying = true; try { origSave && origSave(); } finally { applying = false; } refreshUI(); }
+
+  /* ---------- gönderme ---------- */
+  function schedulePush() { if (!FB || !user || !ready) return; clearTimeout(pushTimer); pushTimer = setTimeout(push, 700); setState('busy'); }
+  async function push() {
+    if (!FB || !user || !ready) return;
+    if (!canEdit) { setTimeout(function () { applyAllRemote(); localCommit(); toast('İzleyici hesabı salt okunur — değişiklik kaydedilmedi.'); setState('ok'); }, 0); return; }
+    var cur = localDocs(), ops = [], sets = 0, dels = 0;
+    cur.forEach(function (d, id) { var r = remoteDocs.get(id); if (!r || r.j !== d.j) { ops.push(['set', id, d]); sets++; } });
+    remoteDocs.forEach(function (d, id) { if (!cur.has(id) && !(id === 'meta~settings')) { ops.push(['del', id]); dels++; } });
+    if (dels > 15 && dels > remoteDocs.size * 0.25) {
+      if (!confirm('Bu cihazdan ' + dels + ' kayıt silinmiş görünüyor (toplam ' + remoteDocs.size + '). Buluttan da silinsin mi?\n\nİptal derseniz bu cihaz buluttaki hale döndürülür.')) {
+        applyAllRemote(); localCommit(); setState('ok'); return;
+      }
+    }
+    if (!ops.length) { setState('ok'); return; }
+    try {
+      for (var i = 0; i < ops.length; i += 400) {
+        var bt = FB.writeBatch(FB.db);
+        ops.slice(i, i + 400).forEach(function (o) {
+          var ref = FB.doc(FB.db, COL, o[1]);
+          if (o[0] === 'del') bt.delete(ref); else bt.set(ref, Object.assign({}, o[2], { u: Date.now(), by: user.email || '' }));
+        });
+        await bt.commit();
+      }
+      ops.forEach(function (o) { if (o[0] === 'del') { remoteDocs.delete(o[1]); delete synced[o[1]]; } else { remoteDocs.set(o[1], o[2]); synced[o[1]] = hash(o[2].j); } });
+      saveSynced(); setState('ok', sets + ' kayıt gönderildi' + (dels ? ', ' + dels + ' silindi' : ''));
+    } catch (e) { setState('err', errText(e)); }
+  }
+
+  /* ---------- alma ---------- */
+  function onSnap(snap) {
+    var firstTime = !ready;
+    if (firstTime && snap.metadata.fromCache) return;   // eksik olabilecek önbellek görüntüsüne güvenme; sunucudan tam liste beklenir
+    applying = true;
+    try {
+      if (firstTime) { remoteDocs.clear(); snap.docs.forEach(function (d) { remoteDocs.set(d.id, d.data()); }); reconcile(); ready = true; }
+      else {
+        var changed = 0;
+        snap.docChanges().forEach(function (c) {
+          if (c.doc.metadata.hasPendingWrites) return;
+          var id = c.doc.id, d = c.doc.data();
+          if (c.type !== 'removed' && remoteDocs.has(id) && remoteDocs.get(id).j === d.j) return;
+          if (c.type === 'removed') { remoteDocs.delete(id); removeLocal(id); delete synced[id]; changed++; }
+          else { remoteDocs.set(id, d); applyDoc(id, d); synced[id] = hash(d.j); changed++; }
+        });
+        if (changed) { saveSynced(); setState('ok', 'Buluttan ' + changed + ' değişiklik alındı'); }
+      }
+    } finally { applying = false; }
+    try { origSave && origSave(); } catch (e) {}
+    refreshUI();
+    if (firstTime) { setState('ok'); if (canEdit) push(); }
+  }
+  // İlk bağlantıda yerel veri ile bulut 3 yönlü birleştirilir (son eşitlenen hal esas alınır)
+  function reconcile() {
+    if (!canEdit) { applyAllRemote(); remoteDocs.forEach(function (d, id) { synced[id] = hash(d.j); }); saveSynced(); return; }
+    var local = localDocs(), conflicts = 0, taken = 0, removed = 0;
+    remoteDocs.forEach(function (r, id) {
+      var l = local.get(id), s = synced[id], rh = hash(r.j);
+      if (l) {
+        var lh = hash(l.j);
+        if (lh === rh) { synced[id] = rh; return; }
+        if (s && lh === s) { applyDoc(id, r); synced[id] = rh; taken++; return; }       // yerelde değişmemiş → buluttakini al
+        if (s && rh === s) return;                                                       // bulutta değişmemiş → yerel gönderilecek
+        applyDoc(id, r); synced[id] = rh; conflicts++;                                   // ikisi de değişmiş → bulut esas
+      } else {
+        if (s) return;                                                                   // yerelde silinmiş → bulutta da silinecek
+        applyDoc(id, r); synced[id] = rh; taken++;                                       // yeni kayıt
+      }
+    });
+    var gone = [];
+    local.forEach(function (l, id) {
+      if (remoteDocs.has(id)) return;
+      if (synced[id] && hash(l.j) === synced[id]) gone.push(id);   // bulutta silinmiş görünüyor
+    });
+    if (gone.length > 15 && gone.length > local.size * 0.25) {
+      gone.forEach(function (id) { delete synced[id]; });           // şüpheli toplu silme: yerel kayıtları koru, buluta geri gönder
+      info = 'Bulutta ' + gone.length + ' kayıt eksik göründü; güvenlik için yerel kayıtlar korundu ve buluta geri gönderilecek. ';
+    } else gone.forEach(function (id) { removeLocal(id); delete synced[id]; removed++; });
+    saveSynced();
+    info = (info || '') + (taken ? taken + ' kayıt buluttan alındı. ' : '') + (removed ? removed + ' kayıt başka cihazda silinmişti. ' : '') + (conflicts ? conflicts + ' kayıt iki yerde de değişmişti (bulut esas alındı). ' : '');
+  }
+
+  /* ---------- giriş / bağlantı ---------- */
+  function errText(e) {
+    var c = e && e.code;
+    if (c === 'permission-denied') return 'İzin yok: Firestore kurallarına "cari" koleksiyonu eklenmemiş olabilir.';
+    if (c === 'unavailable') return 'Bağlantı yok; değişiklikler bağlantı gelince gönderilir.';
+    if (c === 'auth/invalid-credential' || c === 'auth/wrong-password' || c === 'auth/user-not-found' || c === 'auth/invalid-login-credentials') return 'E-posta ya da şifre hatalı.';
+    if (c === 'auth/invalid-email') return 'E-posta adresi geçersiz.';
+    if (c === 'auth/too-many-requests') return 'Çok fazla deneme yapıldı, biraz bekleyin.';
+    if (c === 'auth/operation-not-allowed') return "Firebase'de E-posta/Şifre girişi açık değil.";
+    return (e && e.message) || 'Beklenmeyen hata.';
+  }
+  async function ensureFB() {
+    if (FB) return FB;
+    var base = 'https://www.gstatic.com/firebasejs/10.12.2/';
+    var m = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js')]);
+    var app = m[0].initializeApp(FIREBASE_CONFIG, 'cari');
+    var fs = m[1], au = m[2], db;
+    try { db = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) }); }
+    catch (e) { db = fs.getFirestore(app); }
+    FB = { db: db, auth: au.getAuth(app), collection: fs.collection, doc: fs.doc, getDocs: fs.getDocs, onSnapshot: fs.onSnapshot, writeBatch: fs.writeBatch,
+      onAuthStateChanged: au.onAuthStateChanged, signIn: au.signInWithEmailAndPassword, signOut: au.signOut };
+    FB.onAuthStateChanged(FB.auth, onAuth);
+    return FB;
+  }
+  function onAuth(u) {
+    if (unsub) { unsub(); unsub = null; }
+    ready = false; remoteDocs.clear(); user = u || null;
+    canEdit = !!u && String(u.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase();
+    if (!u) { setState('off'); return; }
+    loadSynced(); setState('busy', 'Bağlanıyor…');
+    unsub = FB.onSnapshot(FB.collection(FB.db, COL), { includeMetadataChanges: true }, onSnap, function (e) { setState('err', errText(e)); });
+  }
+
+  /* ---------- Mazot Takip kayıtlarını içe aktar (tek seferlik, çift kayıt oluşturmaz) ---------- */
+  async function importMazot() {
+    var np = function (s) { return String(s || '').toLocaleUpperCase('en-US').replace(/[^A-Z0-9]/g, ''); };
+    var vs = await FB.getDocs(FB.collection(FB.db, 'vehicles')), fs = await FB.getDocs(FB.collection(FB.db, 'fuel'));
+    data.vehicles = data.vehicles || []; data.fuelLogs = data.fuelLogs || [];
+    var byPlate = {}; data.vehicles.forEach(function (v) { byPlate[np(v.name)] = v; });
+    var newV = 0, newF = 0, skip = 0;
+    vs.docs.forEach(function (d) {
+      var v = d.data(), key = np(v.plate); if (!key) return;
+      if (!byPlate[key]) { var nv = { id: 'veh_mz_' + d.id, name: v.plate, category: 'tir', baseKm: v.startKm || null }; data.vehicles.push(nv); byPlate[key] = nv; newV++; }
+    });
+    var have = {}; data.fuelLogs.forEach(function (l) { have[l.id] = 1; });
+    fs.docs.forEach(function (d) {
+      var f = d.data(), id = 'fl_mz_' + d.id;
+      if (have[id]) { skip++; return; }
+      var key = np(f.plate), v = byPlate[key];
+      if (!v) { v = { id: 'veh_mz_' + enc(key), name: f.plate, category: 'tir', baseKm: null }; data.vehicles.push(v); byPlate[key] = v; newV++; }
+      data.fuelLogs.push({ id: id, vehicleId: v.id, date: f.date, amount: f.tl == null ? null : f.tl, liters: f.litre == null ? null : f.litre, km: f.km == null ? null : f.km, partial: !!f.partial, note: f.note || '' });
+      newF++;
+    });
+    save();
+    refreshUI();
+    return newV + ' yeni araç, ' + newF + ' yakıt kaydı aktarıldı' + (skip ? ' (' + skip + ' kayıt zaten vardı)' : '') + '.';
+  }
+
+  /* ---------- küçük arayüz ---------- */
+  var chip, panel;
+  var COLORS = { off: '#64748b', ok: '#15803d', busy: '#b45309', err: '#b91c1c' };
+  var LABEL = { off: 'Bulut: kapalı', ok: 'Bulut: eşit', busy: 'Bulut: eşitleniyor…', err: 'Bulut: hata' };
+  function setState(s, msg) {
+    state = s; if (msg !== undefined) info = msg;
+    if (chip) { chip.textContent = '☁ ' + LABEL[s] + (user && !canEdit ? ' (izleyici)' : ''); chip.style.background = COLORS[s]; }
+    if (panel && panel.style.display === 'flex') renderPanel();
+  }
+  function toast(t) {
+    var d = document.createElement('div'); d.textContent = t;
+    d.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);background:#1f2937;color:#fff;padding:10px 16px;border-radius:8px;z-index:100000;font:14px sans-serif;max-width:90vw';
+    document.body.appendChild(d); setTimeout(function () { d.remove(); }, 3500);
+  }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function renderPanel() {
+    var h = '<div style="background:#fff;color:#111;border-radius:12px;padding:20px;width:min(420px,92vw);font:14px/1.45 sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.35)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b style="font-size:16px">Bulut senkron</b><button id="fbx-close" style="border:0;background:none;font-size:20px;cursor:pointer">✕</button></div>';
+    if (!user) {
+      h += '<p style="margin:0 0 10px;color:#475569">Giriş yapınca veriler tüm cihazlarda canlı eşitlenir. Mazot Takip ile aynı hesabı kullanabilirsiniz.</p>' +
+        '<input id="fbx-mail" type="email" placeholder="E-posta" autocomplete="username" style="width:100%;box-sizing:border-box;padding:9px;margin-bottom:8px;border:1px solid #cbd5e1;border-radius:6px">' +
+        '<input id="fbx-pass" type="password" placeholder="Şifre" autocomplete="current-password" style="width:100%;box-sizing:border-box;padding:9px;margin-bottom:8px;border:1px solid #cbd5e1;border-radius:6px">' +
+        '<div id="fbx-err" style="color:#b91c1c;min-height:18px">' + esc(state === 'err' ? info : '') + '</div>' +
+        '<button id="fbx-login" style="width:100%;padding:10px;border:0;border-radius:6px;background:#0f5e63;color:#fff;font-weight:600;cursor:pointer">Giriş yap</button>';
+    } else {
+      h += '<p style="margin:0 0 6px"><b>' + esc(user.email) + '</b><br><span style="color:#475569">' + (canEdit ? 'Düzenleyici hesap (okur ve yazar)' : 'İzleyici hesap (salt okunur)') + '</span></p>' +
+        '<p style="margin:0 0 10px;color:' + (state === 'err' ? '#b91c1c' : '#475569') + '">' + esc(LABEL[state]) + (info ? ' — ' + esc(info) : '') + (skipped ? '<br>' + skipped + ' kayıt boyutu nedeniyle buluta gönderilmedi.' : '') + '</p>';
+      if (canEdit) h += '<button id="fbx-now" style="width:100%;padding:9px;margin-bottom:8px;border:1px solid #0f5e63;border-radius:6px;background:#fff;color:#0f5e63;cursor:pointer">Şimdi eşitle</button>' +
+        '<button id="fbx-mz" style="width:100%;padding:9px;margin-bottom:8px;border:1px solid #0f5e63;border-radius:6px;background:#fff;color:#0f5e63;cursor:pointer">Mazot Takip kayıtlarını içe aktar</button>';
+      h += '<button id="fbx-out" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer">Çıkış yap</button>';
+    }
+    h += '</div>';
+    panel.innerHTML = h;
+    var $ = function (i) { return document.getElementById(i); };
+    $('fbx-close').onclick = function () { panel.style.display = 'none'; };
+    if ($('fbx-login')) {
+      var go = async function () {
+        var b = $('fbx-login'); b.disabled = true; $('fbx-err').textContent = '';
+        try { await ensureFB(); await FB.signIn(FB.auth, $('fbx-mail').value.trim(), $('fbx-pass').value); }
+        catch (e) { $('fbx-err').textContent = errText(e); b.disabled = false; }
+      };
+      $('fbx-login').onclick = go; $('fbx-pass').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+    }
+    if ($('fbx-out')) $('fbx-out').onclick = async function () { await FB.signOut(FB.auth); };
+    if ($('fbx-now')) $('fbx-now').onclick = function () { clearTimeout(pushTimer); push(); };
+    if ($('fbx-mz')) $('fbx-mz').onclick = async function () {
+      var b = $('fbx-mz'); b.disabled = true; b.textContent = 'Aktarılıyor…';
+      try { var r = await importMazot(); toast(r); setState('ok', r); } catch (e) { setState('err', errText(e)); }
+    };
+  }
+  function build() {
+    chip = document.createElement('button');
+    chip.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:99998;border:0;border-radius:18px;padding:7px 12px;color:#fff;font:600 12px sans-serif;cursor:pointer;opacity:.92;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+    chip.onclick = function () { panel.style.display = 'flex'; renderPanel(); };
+    panel = document.createElement('div');
+    panel.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.5);display:none;align-items:center;justify-content:center';
+    panel.onclick = function (e) { if (e.target === panel) panel.style.display = 'none'; };
+    document.body.appendChild(chip); document.body.appendChild(panel);
+    setState('off');
+  }
+
+  /* ---------- başlat ---------- */
+  origSave = window.save;
+  window.save = function () {
+    var r = origSave.apply(this, arguments);
+    if (!applying) schedulePush();
+    return r;
+  };
+  window.addEventListener('online', function () { schedulePush(); });
+  build();
+  // Daha önce giriş yapılmışsa (oturum hatırlanıyor) arka planda otomatik bağlan
+  ensureFB().catch(function () { setState('off', 'Firebase yüklenemedi (çevrimdışı olabilir). Program yerel çalışıyor.'); });
+})();
+</script>
+
 </body>
 </html>
