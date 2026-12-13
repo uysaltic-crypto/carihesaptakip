@@ -8458,13 +8458,19 @@ async function invDbDumpAll() {
 }
 async function invDbRestoreAll(bundle) {
   const db = await invDbOpen();
+  // Bu cihazda zaten bulunan kayıtlar atlanır; yalnızca eksik olanlar yazılır ve sayılır.
   const put = (store, obj) => new Promise((res, rej) => {
-    const keys = Object.keys(obj || {});
-    if (!keys.length) { res(0); return; }
+    const all = Object.keys(obj || {});
+    if (!all.length) { res(0); return; }
     const tx = db.transaction(store, 'readwrite');
     const st = tx.objectStore(store);
-    keys.forEach(k => st.put(obj[k], k));
-    tx.oncomplete = () => res(keys.length);
+    const kr = st.getAllKeys();
+    let added = 0;
+    kr.onsuccess = () => {
+      const have = new Set(kr.result.map(String));
+      all.forEach(k => { if (!have.has(String(k))) { st.put(obj[k], k); added++; } });
+    };
+    tx.oncomplete = () => res(added);
     tx.onerror = () => rej(tx.error);
   });
   try {
@@ -8488,7 +8494,7 @@ function stripInvoiceFiles(imp) {
   if (imp) delete imp.invoiceFiles;
   if (f && (f.docs || f.xslts)) {
     invDbRestoreAll(f).then(r => {
-      alert(r.docs + ' fatura görseli yedekten geri yüklendi.');
+      if (r.docs > 0) alert(r.docs + ' yeni fatura görseli yedekten geri yüklendi.');
       try { if (typeof activeView !== 'undefined' && activeView === 'vergitakibi') renderVergiTakibi(); } catch (e) {}
     }).catch(e => { console.error(e); alert('Fatura görselleri geri yüklenemedi.'); });
   }
