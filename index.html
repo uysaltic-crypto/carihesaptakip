@@ -4116,12 +4116,18 @@ function syncSummaryText(stat) {
 const SYNC_DEFAULTS = () => ({ accounts: [], transactions: {}, reminders: [], vehicles: [], fuelLogs: [], drivers: [], trips: [], tripDefs: [], irsaliyeler: [], seferSayfalari: [], genelSeferPageName: 'Genel', taxEntries: [] });
 // Drive'daki yedekle bu cihazı birleştirir, birleşmiş veriyi hem cihaza hem Drive'a yazar. Özet metin döner.
 async function gdriveSyncMerge() {
+  const T = { t0: performance.now() }, sec = (a, b) => ((b - a) / 1000).toFixed(1) + ' sn';
   const existing = await gdriveFindFile();
+  T.find = performance.now();
   let summary = 'Drive\'da yedek yoktu, bu cihazdaki veri yüklendi';
+  let dlMB = '';
   if (existing) {
     const res = await fetch(`https://www.googleapis.com/drive/v3/files/${existing.id}?alt=media`, { headers: { Authorization: 'Bearer ' + gdriveAccessToken } });
     if (!res.ok) throw new Error('Drive yedeği okunamadı (HTTP ' + res.status + ')');
-    const remote = stripInvoiceFiles(await res.json()) || {};
+    const txt = await res.text();
+    T.dl = performance.now();
+    dlMB = (txt.length / 1048576).toFixed(1) + ' MB';
+    const remote = stripInvoiceFiles(JSON.parse(txt)) || {};
     const r = syncMergeData(data, Object.assign(SYNC_DEFAULTS(), remote));
     data = Object.assign(SYNC_DEFAULTS(), r.merged);
     summary = 'Birleştirildi: ' + syncSummaryText(r.stat);
@@ -4129,10 +4135,16 @@ async function gdriveSyncMerge() {
     updateTabStyles(); renderList(); renderReminders(); renderVehicles(); updateAlertBanner(); updateRemBadge();
     try { if (typeof activeView !== 'undefined') { if (activeView === 'vergitakibi') renderVergiTakibi(); if (activeView === 'bakim') renderMaintenance(); } } catch (e) { console.error(e); }
   }
-  await gdriveRunBackup();
+  T.merge = performance.now();
+  const up = await gdriveRunBackup(existing);
+  T.up = performance.now();
   syncBaseSave(data);
   sessionSynced = true;
-  return summary;
+  const parts = ['bul ' + sec(T.t0, T.find)];
+  if (existing) parts.push('indir ' + sec(T.find, T.dl) + (dlMB ? ' (' + dlMB + ')' : ''), 'birleştir ' + sec(T.dl, T.merge));
+  parts.push('paketle+yükle ' + sec(T.merge, T.up) + (up && up.mb ? ' (' + up.mb + ' MB)' : ''));
+  console.log('Drive eşitleme süreleri:', parts.join(' · '));
+  return summary + ' [Süre: ' + parts.join(' · ') + ']';
 }
 let sessionSynced = false;
 
@@ -9591,8 +9603,8 @@ function autoBackupDue() {
 }
 
 // Bütün veriyi Drive'daki yedek dosyasının üzerine yazar (gdriveAccessToken geçerli olmalı).
-async function gdriveRunBackup() {
-  const existing = await gdriveFindFile();
+async function gdriveRunBackup(knownFile) {
+  const existing = knownFile || await gdriveFindFile();
   const bodyJson = JSON.stringify(await buildBackupObject());
   const metadata = { name: GDRIVE_FILENAME, mimeType: 'application/json' };
   const boundary = 'gdrive_boundary_' + Date.now();
@@ -9608,6 +9620,7 @@ async function gdriveRunBackup() {
     body
   });
   if (!res.ok) throw new Error('HTTP ' + res.status);
+  return { mb: (bodyJson.length / 1048576).toFixed(1) };
 }
 
 function showAutoBackupBanner(html) {
