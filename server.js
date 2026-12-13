@@ -4,9 +4,7 @@ const provider = require('./provider');
 const PORT = process.env.PORT || 3000, HOST = process.env.HOST || '127.0.0.1';
 const POLL = (process.env.POLL_SEC || (provider.name === 'mobiliz' ? 60 : 5)) * 1000;
 const IDLE_END = 10 * 60e3; // kontak açık ama 10 dk hareketsizse sefer biter
-const DB = path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'trips.json'); // Render'da DATA_DIR=/var/data
-const AUTH = process.env.PANEL_PASS ? 'Basic ' + Buffer.from((process.env.PANEL_USER || 'admin') + ':' + process.env.PANEL_PASS).toString('base64') : null;
-if (!AUTH && HOST !== '127.0.0.1') { console.error('Dışarıya açmak için PANEL_PASS (giriş şifresi) tanımlayın.'); process.exit(1); }
+const DB = path.join(__dirname, 'data', 'trips.json');
 fs.mkdirSync(path.dirname(DB), { recursive: true });
 let trips = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB)) : [];
 trips.forEach(t => { if (t.status === 'devam') { t.status = 'kesintili'; t.end = t.last?.ts || t.start; delete t.last; delete t.lastMove; } });
@@ -38,7 +36,6 @@ async function poll() {
 setInterval(poll, POLL); poll();
 
 http.createServer((req, res) => {
-  if (AUTH && req.headers.authorization !== AUTH) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Sefer Takibi"' }); return res.end('Giriş gerekli'); }
   const u = new URL(req.url, 'http://x');
   const json = (d, c = 200) => { res.writeHead(c, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)); };
   const day = iso => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
