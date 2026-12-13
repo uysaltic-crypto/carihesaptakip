@@ -10784,12 +10784,23 @@ document.getElementById('remList').addEventListener('click', e => {
 
     const missingInApp = [], plateDiff = [], dateDiff = [], ok = [], dupExcel = [];
     const matchedTripIds = new Set();
+    const manual = data.hkManual || {};
     hkExcelRows.forEach(r => {
-      const cands = tripsByNo.get(r.no) || [];
+      let cands = tripsByNo.get(r.no) || [];
+      let isManual = false;
+      if (!cands.length && manual[r.no]) {
+        // Elle girilen eşleştirme: Excel no -> programdaki no(lar)
+        const seen = new Set();
+        String(manual[r.no]).split(/[,;\n]+/).map(x => normNo(x)).filter(Boolean).forEach(k => {
+          (tripsByNo.get(k) || []).forEach(t => { if (!seen.has(t.id)) { seen.add(t.id); cands.push(t); } });
+        });
+        cands = cands.slice();
+        isManual = cands.length > 0;
+      }
       if (!cands.length) { missingInApp.push(r); return; }
       cands.forEach(t => matchedTripIds.add(t.id));
       const t = cands.find(x => !r.tarih || x.date === r.tarih || x.date === r.tarih2) || cands[0];
-      ok.push({ r, t });
+      ok.push({ r, t, manual: isManual, manualNo: isManual ? manual[r.no] : '' });
     });
     exByNo.forEach((arr, no) => {
       const byPl = new Map();
@@ -10803,7 +10814,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const exNoForTrip = new Map(), progNoForRow = new Map();
     missingInExcel.forEach(t => exNoForTrip.set(t.id, missingInApp.filter(r => sameDay(r, t)).map(r => r.noRaw).join(', ')));
     missingInApp.forEach(r => progNoForRow.set(r, missingInExcel.filter(t => sameDay(r, t)).map(t => t.irsaliyeNo).join(', ')));
-    hkLast = { exNoForTrip, progNoForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
+    hkLast = { tripsByNo, exNoForTrip, progNoForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
     render();
   }
 
@@ -10827,13 +10838,48 @@ document.getElementById('remList').addEventListener('click', e => {
     const sec = (title, note, body) => '<p style="font-weight:600; font-size:14px; margin:16px 0 4px;">' + title + '</p><p style="font-size:12px; color:#5B6B82; margin:0 0 6px;">' + note + '</p>' + body;
     document.getElementById('hkResult').innerHTML =
       sec("Excel'de var, programda işlenmemiş", "Hakedişte görünen ama şoföre işlenmemiş irsaliye no'ları. Aynı araç ve aynı günde programda eşleşmeyen bir no varsa yan sütunda görünür (yanlış yazılmış no olabilir).",
-        table(['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Açıklama', 'Plaka', 'Tarih', 'Firma', 'Excel kaynağı'], h.missingInApp.map(r => [e(r.noRaw), e(h.progNoForRow.get(r) || '—'), e(r.aciklama) || '—', e(r.plaka) || '—', fd(r.tarih), e(r.firma) || '—', e(r.kaynak)]))) +
+        table(['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Açıklama', 'Plaka', 'Tarih', 'Firma', 'Excel kaynağı', 'İşlem'], h.missingInApp.map((r, i) => [e(r.noRaw), e(h.progNoForRow.get(r) || '—'), e(r.aciklama) || '—', e(r.plaka) || '—', fd(r.tarih), e(r.firma) || '—', e(r.kaynak), '<button class="btn" data-hk-match="' + i + '" style="padding:4px 10px; font-size:12px;">Elle eşleştir</button>']))) +
       sec("Programda işlenmiş, Excel'de yok", "Şoföre işlediğin ama hakediş dosyasında bulunmayan no'lar (İstanbul tek/çift seferleri hariç). Yan sütunda aynı araç ve aynı günde Excel'de eşleşmeyen no varsa gösterilir." + (h.months.length ? ' (karşılaştırılan ay: ' + h.months.map(m => TR_MONTHS[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4)).join(', ') + ').' : '.'),
         table(['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Tarih', 'Şoför', 'Açıklama', 'Plaka'], h.missingInExcel.map(t => [e(t.irsaliyeNo), e(h.exNoForTrip.get(t.id) || '—'), fd(t.date), tripWho(t), e(t.desc || '') || '—', e(h.vehName(t.vehicleId)) || '—']))) +
       sec("Excel'de mükerrer no", 'Aynı plaka ve aynı firma için birden fazla satırda geçen irsaliye no (aynı no farklı firmalara yazılmışsa mükerrer sayılmaz).',
-        table(['İrsaliye no', 'Plaka', 'Satırlar'], h.dupExcel.map(l => [e(l[0].noRaw), e(l[0].plaka) || '—', l.map(r => e(r.kaynak)).join('<br>')])));
+        table(['İrsaliye no', 'Plaka', 'Satırlar'], h.dupExcel.map(l => [e(l[0].noRaw), e(l[0].plaka) || '—', l.map(r => e(r.kaynak)).join('<br>')]))) +
+      sec('Elle eşleştirilenler', "Excel'deki no ile programdaki no birbirinden farklı olduğu halde senin eşleştirdiğin kayıtlar. Sefer kayıtlarına dokunulmaz; yalnızca bu karşılaştırmada eşleşmiş sayılırlar.",
+        table(['Excel irsaliye no', 'Programdaki no', 'Plaka', 'Tarih', 'İşlem'], (function () {
+          const seen = new Set(), rows = [];
+          h.ok.forEach(x => { if (x.manual && !seen.has(x.r.no)) { seen.add(x.r.no); rows.push([e(x.r.noRaw), e(x.manualNo), e(x.r.plaka) || '—', fd(x.r.tarih), '<button class="btn" data-hk-unmatch="' + e(x.r.no) + '" style="padding:4px 10px; font-size:12px;">Eşleştirmeyi kaldır</button>']); } });
+          return rows;
+        })()));
     document.getElementById('hkExportBtn').style.display = 'inline-block';
   }
+
+  document.getElementById('hkResult').addEventListener('click', ev => {
+    const h = hkLast; if (!h) return;
+    const mb = ev.target.closest('[data-hk-match]');
+    if (mb) {
+      const r = h.missingInApp[parseInt(mb.getAttribute('data-hk-match'), 10)];
+      if (!r) return;
+      const hint = h.progNoForRow.get(r) || '';
+      const inp = prompt('Excel no: ' + r.noRaw + (r.plaka ? '  (' + r.plaka + ')' : '') + '\n\nProgramda bu satıra karşılık gelen irsaliye no\'sunu yazın.\nBirden fazla ise virgülle ayırın (örn: 37363, 37363Ç).', hint);
+      if (inp === null) return;
+      const nos = inp.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+      if (!nos.length) return;
+      const notFound = nos.filter(x => !(h.tripsByNo.get(normNo(x)) || []).length);
+      if (notFound.length) { alert('Programda (karşılaştırılan seferler arasında) bulunamadı: ' + notFound.join(', ') + '\n\nNo\'yu kontrol edin.'); return; }
+      if (!data.hkManual) data.hkManual = {};
+      data.hkManual[r.no] = nos.join(', ');
+      save();
+      compare();
+      return;
+    }
+    const ub = ev.target.closest('[data-hk-unmatch]');
+    if (ub) {
+      const k = ub.getAttribute('data-hk-unmatch');
+      if (!confirm('Bu elle eşleştirme kaldırılsın mı?')) return;
+      if (data.hkManual) data.hkManual[k] = '';   // boş değer: diğer cihazla birleşirken de kaldırılmış sayılır
+      save();
+      compare();
+    }
+  });
 
   document.getElementById('hkFile').addEventListener('change', async ev => {
     const files = Array.from(ev.target.files || []);
