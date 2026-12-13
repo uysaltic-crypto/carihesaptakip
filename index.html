@@ -4021,6 +4021,22 @@ document.getElementById('gdriveConnectBtn').addEventListener('click', () => {
   gdriveTokenClient.requestAccessToken();
 });
 
+// ---- Yedek dosyası sıkıştırılarak (gzip) saklanır: yükleme/indirme çok daha kısa sürer. Eski (sıkıştırılmamış) yedekler de okunur. ----
+async function gdriveGzip(text) {
+  if (typeof CompressionStream === 'undefined') return null;
+  try { return await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob(); }
+  catch (e) { console.error('Sıkıştırma başarısız, düz yedek yazılacak', e); return null; }
+}
+async function gdriveReadText(res) {
+  const buf = await res.arrayBuffer();
+  const u8 = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+  if (buf.byteLength > 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('Bu tarayıcı sıkıştırılmış yedeği açamıyor (Chrome\'u güncelleyin)');
+    return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  }
+  return new TextDecoder().decode(buf);
+}
+
 async function gdriveFindFile() {
   const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=name='${GDRIVE_FILENAME}'&spaces=drive&fields=files(id,name,modifiedTime)`, {
     headers: { Authorization: 'Bearer ' + gdriveAccessToken }
@@ -4124,7 +4140,7 @@ async function gdriveSyncMerge() {
   if (existing) {
     const res = await fetch(`https://www.googleapis.com/drive/v3/files/${existing.id}?alt=media`, { headers: { Authorization: 'Bearer ' + gdriveAccessToken } });
     if (!res.ok) throw new Error('Drive yedeği okunamadı (HTTP ' + res.status + ')');
-    const txt = await res.text();
+    const txt = await gdriveReadText(res);
     T.dl = performance.now();
     dlMB = (txt.length / 1048576).toFixed(1) + ' MB';
     const remote = stripInvoiceFiles(JSON.parse(txt)) || {};
@@ -4142,7 +4158,7 @@ async function gdriveSyncMerge() {
   sessionSynced = true;
   const parts = ['bul ' + sec(T.t0, T.find)];
   if (existing) parts.push('indir ' + sec(T.find, T.dl) + (dlMB ? ' (' + dlMB + ')' : ''), 'birleştir ' + sec(T.dl, T.merge));
-  parts.push('paketle+yükle ' + sec(T.merge, T.up) + (up && up.mb ? ' (' + up.mb + ' MB)' : ''));
+  parts.push('paketle+yükle ' + sec(T.merge, T.up) + (up && up.mb ? ' (' + up.mb + ' MB' + (up.gzMb ? ' → ' + up.gzMb + ' MB sıkıştırılmış' : '') + ')' : ''));
   console.log('Drive eşitleme süreleri:', parts.join(' · '));
   return summary + ' [Süre: ' + parts.join(' · ') + ']';
 }
@@ -4174,7 +4190,7 @@ document.getElementById('gdriveRestoreBtn').addEventListener('click', async () =
         headers: { Authorization: 'Bearer ' + gdriveAccessToken }
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      const imported = await res.json();
+      const imported = JSON.parse(await gdriveReadText(res));
       data = Object.assign({ accounts: [], transactions: {}, reminders: [], vehicles: [], fuelLogs: [], drivers: [], trips: [], tripDefs: [], irsaliyeler: [], seferSayfalari: [], genelSeferPageName: 'Genel', taxEntries: [] }, stripInvoiceFiles(imported));
       save();
       updateTabStyles();
@@ -9606,11 +9622,13 @@ function autoBackupDue() {
 async function gdriveRunBackup(knownFile) {
   const existing = knownFile || await gdriveFindFile();
   const bodyJson = JSON.stringify(await buildBackupObject());
-  const metadata = { name: GDRIVE_FILENAME, mimeType: 'application/json' };
+  const gz = await gdriveGzip(bodyJson);   // null ise (eski tarayıcı) düz JSON yazılır
+  const metadata = { name: GDRIVE_FILENAME, mimeType: gz ? 'application/gzip' : 'application/json' };
   const boundary = 'gdrive_boundary_' + Date.now();
-  const body =
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
-    `--${boundary}\r\nContent-Type: application/json\r\n\r\n${bodyJson}\r\n--${boundary}--`;
+  const head = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\nContent-Type: ${gz ? 'application/gzip' : 'application/json'}\r\n\r\n`;
+  const tail = `\r\n--${boundary}--`;
+  const body = gz ? new Blob([head, gz, tail]) : (head + bodyJson + tail);
   const url = existing
     ? `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=multipart`
     : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`;
@@ -9620,7 +9638,7 @@ async function gdriveRunBackup(knownFile) {
     body
   });
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  return { mb: (bodyJson.length / 1048576).toFixed(1) };
+  return { mb: (bodyJson.length / 1048576).toFixed(1), gzMb: gz ? (gz.size / 1048576).toFixed(1) : '' };
 }
 
 function showAutoBackupBanner(html) {
