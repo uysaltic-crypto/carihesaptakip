@@ -695,7 +695,7 @@
     <div class="rem-form" style="grid-template-columns: 125px 100px 100px 1fr 1fr 80px;">
       <input type="date" id="irsDate" />
       <input type="text" id="irsNo" placeholder="Başlangıç no" />
-      <input type="text" id="irsEndNo" placeholder="Bitiş no" />
+      <input type="text" id="irsEndNo" placeholder="Bitiş no (otomatik: +49)" />
       <input type="text" id="irsPerson" placeholder="Teslim alan kişi" />
       <input type="text" id="irsVehicle" list="irsVehicleDatalist" placeholder="Araç (opsiyonel)..." autocomplete="off" /><datalist id="irsVehicleDatalist"></datalist>
       <button id="addIrsBtn" class="primary-btn">+ Ekle</button>
@@ -4383,7 +4383,22 @@ function irsRangeLabel(i) {
   return String(end).trim() === String(i.no).trim() ? `${i.no}` : `${i.no} – ${end}`;
 }
 
+// Başlangıç no'dan 50 yapraklı koçanın bitiş no'sunu hesaplar (öndeki sıfır/harf korunur)
+function irsToday() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function irsCalcEnd(no, pages) {
+  const m = String(no || '').trim().match(/^(.*?)(\d+)$/);
+  if (!m) return '';
+  const n = parseInt(m[2], 10) + (pages || 50) - 1;
+  return m[1] + String(n).padStart(m[2].length, '0');
+}
+
 function renderIrsaliyeler() {
+  const irsDateEl = document.getElementById('irsDate');
+  if (irsDateEl && !irsDateEl.value) irsDateEl.value = irsToday();
   fillSearchableDatalist('irsVehicleDatalist', data.vehicles);
   fillSearchableDatalist('irsEditVehicleDatalist', data.vehicles);
   const list = document.getElementById('irsList');
@@ -4467,10 +4482,15 @@ document.getElementById('irsSort').addEventListener('change', () => {
   renderIrsaliyeler();
 });
 
+document.getElementById('irsNo').addEventListener('input', () => {
+  document.getElementById('irsEndNo').value = irsCalcEnd(document.getElementById('irsNo').value, 50);
+});
+
 document.getElementById('addIrsBtn').addEventListener('click', () => {
   const date = document.getElementById('irsDate').value;
   const no = document.getElementById('irsNo').value.trim();
-  const endNo = document.getElementById('irsEndNo').value.trim();
+  let endNo = document.getElementById('irsEndNo').value.trim();
+  if (!endNo) endNo = irsCalcEnd(no, 50);
   const person = document.getElementById('irsPerson').value.trim();
   const vehicleId = resolveSearchableId('irsVehicle', data.vehicles);
   if (!date || !no || !person) return;
@@ -4478,6 +4498,7 @@ document.getElementById('addIrsBtn').addEventListener('click', () => {
   save();
   document.getElementById('irsNo').value = '';
   document.getElementById('irsEndNo').value = '';
+  document.getElementById('irsDate').value = irsToday();
   document.getElementById('irsPerson').value = '';
   document.getElementById('irsVehicle').value = '';
   renderIrsaliyeler();
