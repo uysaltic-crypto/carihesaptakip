@@ -3,22 +3,19 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const provider = require('./provider');
 const PORT = process.env.PORT || 3000, HOST = process.env.HOST || '127.0.0.1';
 const POLL = (process.env.POLL_SEC || (provider.name === 'mobiliz' ? 60 : 5)) * 1000;
-const USE_API_TRIPS = provider.getTrips && process.env.TRIP_SOURCE !== 'own'; // TRIP_SOURCE=own: seferleri konumlardan kendimiz üretir
-const SYNC_MS = 5 * 60e3;
 const IDLE_END = 10 * 60e3; // kontak açık ama 10 dk hareketsizse sefer biter
 const DB = path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'trips.json'); // Render'da DATA_DIR=/var/data
 const AUTH = process.env.PANEL_PASS ? 'Basic ' + Buffer.from((process.env.PANEL_USER || 'admin') + ':' + process.env.PANEL_PASS).toString('base64') : null;
 if (!AUTH && HOST !== '127.0.0.1') { console.error('Dışarıya açmak için PANEL_PASS (giriş şifresi) tanımlayın.'); process.exit(1); }
 fs.mkdirSync(path.dirname(DB), { recursive: true });
 let trips = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB)) : [];
-trips.forEach(t => { if (t.status === 'devam' && !t.src) { t.status = 'kesintili'; t.end = t.last?.ts || t.start; delete t.last; delete t.lastMove; } });
+trips.forEach(t => { if (t.status === 'devam') { t.status = 'kesintili'; t.end = t.last?.ts || t.start; delete t.last; delete t.lastMove; } });
 const live = {}, open = {}; let error = null;
 const save = () => fs.writeFileSync(DB, JSON.stringify(trips, null, 1));
 const km = (a, b) => { const r = x => x * Math.PI / 180, h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
 
 function track(p) {
   live[p.id] = p;
-  if (USE_API_TRIPS) return;
   let t = open[p.id];
   const moving = p.ignition && p.speed > 3;
   if (!t && moving) {
@@ -34,23 +31,9 @@ function track(p) {
     }
   }
 }
-function sync(list) {
-  for (const m of list) {
-    const t = trips.find(x => x.id === m.id);
-    if (t) { const d = t.driver, n = t.note; Object.assign(t, m); t.driver = d || m.driver; t.note = n || ''; }
-    else trips.push({ ...m, note: '' });
-  }
-  trips.sort((a, b) => (a.start < b.start ? -1 : 1));
-}
-let busy = false, lastSync = 0;
-async function poll() { // Mobiliz aynı anda tek istek kabul ettiği için istekler sırayla yapılır
-  if (busy) return; busy = true;
-  try {
-    (await provider.getPositions()).forEach(track);
-    if (USE_API_TRIPS && Date.now() - lastSync > SYNC_MS) { sync(await provider.getTrips()); lastSync = Date.now(); }
-    save(); error = null;
-  } catch (e) { error = e.message; console.error(e.message); }
-  busy = false;
+async function poll() {
+  try { (await provider.getPositions()).forEach(track); save(); error = null; }
+  catch (e) { error = e.message; console.error(e.message); }
 }
 setInterval(poll, POLL); poll();
 
