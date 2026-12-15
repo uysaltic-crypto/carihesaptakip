@@ -1,71 +1,82 @@
-// Çalıştırma: node server.js   (Node 18+, ek paket gerekmez)
+// Mobiliz Sefer Takip - bağımlılıksız Node (>=18) sunucusu
+// Token SADECE ortam değişkeninden okunur: MOBILIZ_TOKEN
+// Opsiyonel: APP_PASSWORD (panele şifre), MOBILIZ_BASE, PORT
 const http = require('http'), fs = require('fs'), path = require('path');
-const provider = require('./provider');
-const PORT = process.env.PORT || 3000, HOST = process.env.HOST || '127.0.0.1';
-const POLL = (process.env.POLL_SEC || (provider.name === 'mobiliz' ? 60 : 5)) * 1000;
-const IDLE_END = 10 * 60e3; // kontak açık ama 10 dk hareketsizse sefer biter
-const DB = path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'trips.json'); // Render'da DATA_DIR=/var/data
-const AUTH = process.env.PANEL_PASS ? 'Basic ' + Buffer.from((process.env.PANEL_USER || 'admin') + ':' + process.env.PANEL_PASS).toString('base64') : null;
-if (!AUTH && HOST !== '127.0.0.1') { console.error('Dışarıya açmak için PANEL_PASS (giriş şifresi) tanımlayın.'); process.exit(1); }
-fs.mkdirSync(path.dirname(DB), { recursive: true });
-let trips = fs.existsSync(DB) ? JSON.parse(fs.readFileSync(DB)) : [];
-trips.forEach(t => { if (t.status === 'devam') { t.status = 'kesintili'; t.end = t.last?.ts || t.start; delete t.last; delete t.lastMove; } });
-const live = {}, open = {}; let error = null;
-const save = () => fs.writeFileSync(DB, JSON.stringify(trips, null, 1));
-const km = (a, b) => { const r = x => x * Math.PI / 180, h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
 
-function track(p) {
-  live[p.id] = p;
-  let t = open[p.id];
-  const moving = p.ignition && p.speed > 3;
-  if (!t && moving) {
-    t = { id: Date.now() + '-' + p.id, vehicleId: p.id, plate: p.plate, start: p.ts, end: null, from: [p.lat, p.lon], to: [p.lat, p.lon], km: 0, maxSpeed: p.speed, status: 'devam', driver: '', note: '', lastMove: p.ts, last: p };
-    open[p.id] = t; trips.push(t);
-  } else if (t) {
-    t.km = +(t.km + km(t.last, p)).toFixed(2);
-    t.maxSpeed = Math.max(t.maxSpeed, p.speed);
-    t.to = [p.lat, p.lon]; t.last = p;
-    if (moving) t.lastMove = p.ts;
-    if (!p.ignition || new Date(p.ts) - new Date(t.lastMove) > IDLE_END) {
-      t.end = p.ts; t.status = 'bitti'; delete t.last; delete t.lastMove; delete open[p.id];
-    }
+const BASE = process.env.MOBILIZ_BASE || 'https://ng.mobiliz.com.tr/su7/api/integrations';
+const TOKEN = process.env.MOBILIZ_TOKEN;
+const PASS = process.env.APP_PASSWORD;
+const PORT = process.env.PORT || 3000;
+if (!TOKEN) console.warn('UYARI: MOBILIZ_TOKEN tanımlı değil!');
+
+// Mobiliz aynı anda tek istek kabul ediyor -> istekleri sıraya diziyoruz
+let chain = Promise.resolve();
+function enqueue(fn) {
+  const r = chain.then(fn, fn);
+  chain = r.catch(() => {});
+  return r;
+}
+
+const cache = new Map();
+async function mobiliz(pathname, params = {}, ttlSec = 0) {
+  const qs = Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&'); // '+' -> %2B
+  const url = `${BASE}${pathname}${qs ? '?' + qs : ''}`;
+  const hit = cache.get(url);
+  if (hit && Date.now() < hit.exp) return hit.data;
+  const data = await enqueue(async () => {
+    const res = await fetch(url, { headers: { 'Content-Type': 'application/json', 'Mobiliz-Token': TOKEN } });
+    const j = await res.json().catch(() => null);
+    if (!res.ok || !j || j.success === false) throw new Error((j && j.message) || `Mobiliz HTTP ${res.status}`);
+    return j.result;
+  });
+  if (ttlSec) cache.set(url, { data, exp: Date.now() + ttlSec * 1000 });
+  return data;
+}
+
+const routes = {
+  '/api/vehicles': () => mobiliz('/vehicles', {}, 600),
+  '/api/live': () => mobiliz('/activity/last', {}, 20),
+  '/api/trips': (q) => {
+    const s = q.get('start'), e = q.get('end');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '') || !/^\d{4}-\d{2}-\d{2}$/.test(e || '')) throw new Error('start/end YYYY-AA-GG olmalı');
+    if ((new Date(e) - new Date(s)) / 864e5 > 31) throw new Error('En fazla 31 günlük aralık sorgulanabilir');
+    return mobiliz('/driver/summary', {
+      muId: q.get('muId') || undefined,
+      startTime: `${s}T00:00:00+0300`, endTime: `${e}T23:59:59+0300`
+    }, 60);
   }
-}
-async function poll() {
-  try { (await provider.getPositions()).forEach(track); save(); error = null; }
-  catch (e) { error = e.message; console.error(e.message); }
-}
-setInterval(poll, POLL); poll();
+};
 
-http.createServer((req, res) => {
-  if (AUTH && req.headers.authorization !== AUTH) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Sefer Takibi"' }); return res.end('Giriş gerekli'); }
+function authorized(req) {
+  if (!PASS) return true;
+  const h = req.headers.authorization || '';
+  const [, b64] = h.split(' ');
+  const pw = Buffer.from(b64 || '', 'base64').toString().split(':').slice(1).join(':');
+  return pw === PASS;
+}
+
+http.createServer(async (req, res) => {
+  if (!authorized(req)) {
+    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Sefer Takip"' });
+    return res.end('Giriş gerekli');
+  }
   const u = new URL(req.url, 'http://x');
-  const json = (d, c = 200) => { res.writeHead(c, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)); };
-  const day = iso => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
-  const norm = s => (s || '').replace(/\s/g, '').toLowerCase();
-  const list = () => {
-    const f = u.searchParams.get('from'), t = u.searchParams.get('to'), pl = norm(u.searchParams.get('plate'));
-    return trips.filter(x => (!f || day(x.start) >= f) && (!t || day(x.start) <= t) && (!pl || norm(x.plate).includes(pl)))
-      .map(({ last, lastMove, ...r }) => r).reverse();
-  };
-  if (u.pathname === '/api/live') return json({ provider: provider.name, error, vehicles: Object.values(live) });
-  if (u.pathname === '/api/trips') return json(list());
-  if (u.pathname === '/api/trips.csv') {
-    const rows = [['Plaka', 'Şoför', 'Başlangıç', 'Bitiş', 'Km', 'Maks hız', 'Durum', 'Not']]
-      .concat(list().map(t => [t.plate, t.driver, t.start, t.end || '', t.km, t.maxSpeed, t.status, t.note]));
-    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename=seferler.csv' });
-    return res.end('\ufeff' + rows.map(r => r.map(c => '"' + String(c ?? '').replace(/"/g, '""') + '"').join(';')).join('\n'));
+  if (routes[u.pathname]) {
+    try {
+      const data = await routes[u.pathname](u.searchParams);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, result: data }));
+    } catch (err) {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, message: err.message }));
+    }
+    return;
   }
-  const m = u.pathname.match(/^\/api\/trips\/([\w-]+)$/);
-  if (m && req.method === 'PATCH') {
-    let b = ''; return req.on('data', c => b += c).on('end', () => {
-      const t = trips.find(x => x.id === m[1]); if (!t) return json({ error: 'Sefer bulunamadı' }, 404);
-      const { driver, note } = JSON.parse(b || '{}');
-      if (driver !== undefined) t.driver = String(driver).slice(0, 80);
-      if (note !== undefined) t.note = String(note).slice(0, 300);
-      save(); json({ ok: true });
-    });
-  }
-  if (u.pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(fs.readFileSync(path.join(__dirname, 'index.html'))); }
-  json({ error: 'Bulunamadı' }, 404);
-}).listen(PORT, HOST, () => console.log(`Sefer takibi: http://${HOST}:${PORT} (kaynak: ${provider.name})`));
+  const file = path.join(__dirname, 'public', u.pathname === '/' ? 'index.html' : path.normalize(u.pathname).replace(/^(\.\.[\/\\])+/, ''));
+  fs.readFile(file, (err, buf) => {
+    if (err) { res.writeHead(404); return res.end('Bulunamadı'); }
+    res.writeHead(200, { 'Content-Type': file.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream' });
+    res.end(buf);
+  });
+}).listen(PORT, () => console.log('Sefer Takip http://localhost:' + PORT));
