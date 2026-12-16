@@ -377,6 +377,8 @@
       <button id="gdriveBtn">☁️ Google Drive</button>
       <button id="exportBtn">Yedek indir</button>
       <button id="importBtn">Yedekten yükle</button>
+      <button id="planSyncBtn" title="Şoförleri (ehliyet/kart/psikoteknik tarihleriyle) Sefer Planlama programına gönder">🗓 Planlamaya gönder</button>
+      <button id="planPullBtn" title="Planlamadaki gerçekleşen/planlanan seferleri Sefer Ekle kaydına çevir">📥 Planlamadan gelenler</button>
       <input type="file" id="importFile" accept="application/json" style="display:none;" />
     </div>
   </div>
@@ -6468,9 +6470,10 @@ function computeVehicleConsumption(vehicleId) {
 function lastKmOf(vehicleId) {
   const logs = data.fuelLogs.filter(l => l.vehicleId === vehicleId && l.km);
   const veh = data.vehicles.find(v => v.id === vehicleId);
-  if (logs.length === 0) return (veh && veh.baseKm) ? veh.baseKm : null;
   const maxLog = logs.reduce((max, l) => l.km > max ? l.km : max, 0);
-  return (veh && veh.baseKm && veh.baseKm > maxLog) ? veh.baseKm : maxLog;
+  // Planlama/Mobiliz'den gelen araç km sayacı (mobilizKm) da dikkate alınır
+  const adaylar = [maxLog, veh && veh.baseKm, veh && veh.mobilizKm].filter(Boolean);
+  return adaylar.length ? Math.max.apply(null, adaylar) : null;
 }
 
 function fuelClass(pct) {
@@ -11495,5 +11498,131 @@ document.getElementById('remList').addEventListener('click', e => {
 })();
 </script>
 
+<script>
+/* Sefer Planlama senkronu: şoförler (ve bağlı araç plakası) planlama sunucusuna gönderilir. */
+(function () {
+  var KEY = 'planlama-sync-v1', timer = null, lastSig = '';
+  function cfg() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+  function payload(c) {
+    var cats = c.cats && c.cats.length ? c.cats : ['tir'];
+    return (data.drivers || []).filter(function (d) { return d.name && cats.indexOf(d.category || 'tir') >= 0; }).map(function (d) {
+      var v = (data.vehicles || []).find(function (x) { return x.id === d.vehicleId; });
+      return { ad: d.name, plaka: v ? v.name : '', grup: d.category || 'tir', belge: { ehliyet: d.licenseExpiry || '', kart: d.cardExpiry || '', psiko: d.psikoteknikExpiry || '' } };
+    });
+  }
+  async function gonder(c, sessiz) {
+    var list = payload(c);
+    if (!list.length) { if (!sessiz) alert('Seçili gruplarda (' + (c.cats || ['tir']).join(', ') + ') şoför bulunamadı.'); return; }
+    try {
+      var r = await fetch(c.url.replace(/\/+$/, '') + '/api/plan/cari-senkron?k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ soforler: list }) });
+      var j = await r.json().catch(function () { return {}; });
+      if (!r.ok) throw new Error(j.error || ('Sunucu ' + r.status));
+      lastSig = JSON.stringify(list);
+      if (!sessiz) alert('Planlamaya gönderildi.\nYeni şoför: ' + j.yeni + ', güncellenen: ' + j.guncel + ', pasife alınan: ' + j.pasifYapilan + '\nPlanlamadaki toplam şoför: ' + j.toplam);
+    } catch (e) { if (!sessiz) alert('Planlamaya gönderilemedi: ' + e.message); else console.warn('Planlama senkron hatası:', e.message); }
+  }
+  function ayarla() {
+    var c = cfg() || {};
+    var url = prompt('Planlama sunucusunun adresi (örn. https://sefer-takip.onrender.com):', c.url || ''); if (!url) return null;
+    var key = prompt('Sunucudaki SENKRON_KEY değeri:', c.key || ''); if (!key) return null;
+    var cats = prompt('Hangi şoför grupları gönderilsin? (virgülle; örn. tir veya tir,kirkayak,balikesir)', (c.cats || ['tir']).join(',')); if (cats === null) return null;
+    c = { url: url.trim(), key: key.trim(), cats: cats.split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean) };
+    localStorage.setItem(KEY, JSON.stringify(c)); return c;
+  }
+  document.getElementById('planSyncBtn').addEventListener('click', function (ev) {
+    var c = cfg();
+    if (!c || ev.shiftKey || !confirm('Şoförler "' + c.url + '" adresindeki planlamaya gönderilsin mi?\n\n(Ayarları değiştirmek için İptal\'e basın.)')) { c = ayarla(); if (!c) return; }
+    gonder(c, false);
+  });
+  /* ---- Planlamadan veri çekme: araç km + seferler ---- */
+  var np = function (s) { return String(s || '').toLocaleUpperCase('en-US').replace(/[^A-Z0-9]/g, ''); };
+  var nn = function (s) { return String(s || '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); };
+  async function veriCek(c) {
+    var r = await fetch(c.url.replace(/\/+$/, '') + '/api/cari/veri?k=' + encodeURIComponent(c.key));
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(j.error || ('Sunucu ' + r.status));
+    return j;
+  }
+  function kmGuncelle(v) {
+    var ch = false;
+    (v.araclar || []).forEach(function (a) {
+      if (!a.km) return;
+      var veh = (data.vehicles || []).find(function (x) { return np(x.name) === np(a.plaka); });
+      if (veh && veh.mobilizKm !== a.km) { veh.mobilizKm = a.km; veh.mobilizKmTs = a.ts; ch = true; }
+    });
+    return ch;
+  }
+  async function kmOtomatik() {
+    var c = cfg(); if (!c) return;
+    try {
+      if (kmGuncelle(await veriCek(c))) {
+        save();
+        ['renderMaintenance', 'renderVehicles', 'renderTyres'].forEach(function (f) { try { if (typeof window[f] === 'function') window[f](); } catch (e) {} });
+      }
+    } catch (e) { console.warn('Araç km çekilemedi:', e.message); }
+  }
+  setTimeout(kmOtomatik, 4000); setInterval(kmOtomatik, 30 * 60 * 1000);
+
+  function aktarimPenceresi(v) {
+    data.planlamaAktarilan = data.planlamaAktarilan || [];
+    var yapildi = {}; data.planlamaAktarilan.forEach(function (i) { yapildi[i] = 1; });
+    var gerc = (v.gerceklesen || []).map(function (x) { return Object.assign({ kaynak: 'Araçtan (gerçekleşen)' }, x); });
+    var planli = (v.planli || []).map(function (x) { return Object.assign({ kaynak: 'Planlanan' }, x); });
+    var liste = gerc.concat(planli).filter(function (x) { return !yapildi[x.id]; }).sort(function (a, b) { return a.tarih < b.tarih ? 1 : -1; });
+    var eski = document.getElementById('planAktarimOverlay'); if (eski) eski.remove();
+    var ov = document.createElement('div'); ov.id = 'planAktarimOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+    var td = data.tripDefs || [];
+    var opt = function (sel) { return '<option value="">— sefer tanımı —</option>' + td.map(function (t) { return '<option value="' + t.id + '"' + (t.id === sel ? ' selected' : '') + '>' + escapeHtml(t.name) + '</option>'; }).join(''); };
+    var rows = liste.map(function (x, i) {
+      var drv = (data.drivers || []).find(function (d) { return nn(d.name) === nn(x.sofor); });
+      var veh = (data.vehicles || []).find(function (a) { return np(a.name) === np(x.plaka); }) || (drv && (data.vehicles || []).find(function (a) { return a.id === drv.vehicleId; }));
+      var varis = nn((x.rota || '').split('→').pop());
+      var tahmin = td.find(function (t) { return varis && nn(t.name).indexOf(varis) >= 0; });
+      var ok = drv && veh;
+      return '<tr data-i="' + i + '" style="' + (ok ? '' : 'opacity:.55') + '"><td><input type="checkbox" class="pa-sec"' + (ok ? '' : ' disabled') + '></td><td>' + fmtDate(x.tarih) + '</td><td>' + escapeHtml(veh ? veh.name : (x.plaka || '?')) + '</td><td>' + escapeHtml(x.sofor) + (drv ? '' : '<br><small style="color:#b42318">Cari\'de şoför yok</small>') + '</td><td>' + escapeHtml(x.rota) + '<br><small style="color:#666">' + x.kaynak + '</small></td><td><select class="pa-td"' + (ok ? '' : ' disabled') + '>' + opt(tahmin && tahmin.id) + '</select></td><td><input class="pa-no" size="10" placeholder="irsaliye no"' + (ok ? '' : ' disabled') + '></td></tr>';
+    }).join('');
+    ov.innerHTML = '<div style="background:#fff;border-radius:10px;max-width:1000px;width:100%;max-height:88vh;overflow:auto;padding:18px"><h3 style="margin:0 0 6px">Planlamadan gelen seferler</h3><p style="margin:0 0 10px;color:#555;font-size:13px">Aktarmak istediklerinizi işaretleyin, sefer tanımını seçip irsaliye no yazın. Fiyat sefer tanımından alınır. Aktarılanlar bir daha listelenmez.</p>' +
+      (liste.length ? '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left"><th></th><th>Tarih</th><th>Plaka</th><th>Şoför</th><th>Güzergâh</th><th>Sefer tanımı</th><th>İrsaliye no</th></tr>' + rows + '</table>' : '<p>Aktarılacak yeni sefer yok.</p>') +
+      '<div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button id="paKapat">Kapat</button>' + (liste.length ? '<button id="paKaydet" class="primary-btn">Seçilenleri sefer olarak ekle</button>' : '') + '</div></div>';
+    document.body.appendChild(ov);
+    ov.querySelector('#paKapat').onclick = function () { ov.remove(); };
+    var kb = ov.querySelector('#paKaydet'); if (!kb) return;
+    kb.onclick = function () {
+      var eklendi = 0, atlandi = [];
+      ov.querySelectorAll('tr[data-i]').forEach(function (tr) {
+        if (!tr.querySelector('.pa-sec').checked) return;
+        var x = liste[+tr.dataset.i], tdId = tr.querySelector('.pa-td').value, no = tr.querySelector('.pa-no').value.trim();
+        var tdef = td.find(function (t) { return t.id === tdId; });
+        if (!tdef || !no) { atlandi.push(fmtDate(x.tarih) + ' ' + x.sofor + ': sefer tanımı ve irsaliye no gerekli'); return; }
+        var drv = (data.drivers || []).find(function (d) { return nn(d.name) === nn(x.sofor); });
+        var veh = (data.vehicles || []).find(function (a) { return np(a.name) === np(x.plaka); }) || (data.vehicles || []).find(function (a) { return a.id === drv.vehicleId; });
+        if (findIrsConflict(no, null, veh.id)) { atlandi.push(no + ': bu irsaliye no zaten kullanılmış'); return; }
+        var trip = { id: 'trip_' + Date.now() + '_' + eklendi, irsaliyeNo: no, driverId: drv.id, vehicleId: veh.id, date: x.tarih, desc: tdef.name, price: tdef.price > 0 ? tdef.price : null, pageId: tdef.pageId || null, linkedTxId: null, planlamaId: x.id };
+        upsertTripTx(trip); data.trips.push(trip); data.planlamaAktarilan.push(x.id); eklendi++;
+      });
+      if (eklendi) { save(); try { renderTrips(); } catch (e) {} }
+      alert(eklendi + ' sefer eklendi.' + (atlandi.length ? '\n\nAtlananlar:\n' + atlandi.join('\n') : ''));
+      if (eklendi) { ov.remove(); }
+    };
+  }
+  document.getElementById('planPullBtn').addEventListener('click', async function () {
+    var c = cfg(); if (!c) { alert('Önce "Planlamaya gönder" düğmesiyle sunucu adresini ve anahtarı girin.'); return; }
+    try { var v = await veriCek(c); if (kmGuncelle(v)) save(); aktarimPenceresi(v); }
+    catch (e) { alert('Planlamadan veri alınamadı: ' + e.message); }
+  });
+
+  /* Kayıt yapıldıkça (şoför eklendi/değişti) ayar yapılmışsa otomatik gönder */
+  if (typeof save === 'function') {
+    var orijinal = save;
+    save = function () {
+      var r = orijinal.apply(this, arguments);
+      var c = cfg();
+      if (c) { clearTimeout(timer); timer = setTimeout(function () { var sig = JSON.stringify(payload(c)); if (sig !== lastSig) gonder(c, true); }, 8000); }
+      return r;
+    };
+  }
+})();
+</script>
 </body>
 </html>
