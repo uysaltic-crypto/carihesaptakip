@@ -5494,6 +5494,16 @@ document.getElementById('hakedisPdfGenerate').addEventListener('click', () => {
   document.getElementById('hakedisPdfModalOverlay').style.display = 'none';
 });
 
+// Çek sabitleri: load() çalışmadan önce tanımlı olmalı (TDZ hatasını önler)
+const CHQ_STATUS = {
+  alinan: [['portfoy', 'Portföyde'], ['tahsil', 'Tahsil edildi'], ['ciro', 'Ciro edildi'], ['karsiliksiz', 'Karşılıksız'], ['iade', 'İade edildi']],
+  kesilen: [['bekliyor', 'Ödenmedi'], ['odendi', 'Ödendi'], ['iptal', 'İptal / iade alındı']]
+};
+const CHQ_OPEN = new Set(['portfoy', 'bekliyor', 'karsiliksiz']);   // açık listede görünenler
+const CHQ_PENDING = new Set(['portfoy', 'bekliyor']);               // vadesi takip edilenler (hatırlatıcı)
+const CHQ_NO_CARI = new Set(['karsiliksiz', 'iade', 'iptal']);      // cariye işlenmemesi gereken durumlar
+let chqTab = 'hepsi', chqEditId = null, chqStatusId = null;
+
 load();
 
 // ---- Sefer Tanımları ----
@@ -10462,14 +10472,6 @@ setTimeout(() => { invCompactStore().then(r => { if (r && !r.skipped) console.lo
 // ======================================================================
 // ÇEKLER: alınan çekler (portföy) ve kesilen (verilen) çekler
 // ======================================================================
-const CHQ_STATUS = {
-  alinan: [['portfoy', 'Portföyde'], ['tahsil', 'Tahsil edildi'], ['ciro', 'Ciro edildi'], ['karsiliksiz', 'Karşılıksız'], ['iade', 'İade edildi']],
-  kesilen: [['bekliyor', 'Ödenmedi'], ['odendi', 'Ödendi'], ['iptal', 'İptal / iade alındı']]
-};
-const CHQ_OPEN = new Set(['portfoy', 'bekliyor', 'karsiliksiz']);   // açık listede görünenler
-const CHQ_PENDING = new Set(['portfoy', 'bekliyor']);               // vadesi takip edilenler (hatırlatıcı)
-const CHQ_NO_CARI = new Set(['karsiliksiz', 'iade', 'iptal']);      // cariye işlenmemesi gereken durumlar
-let chqTab = 'hepsi', chqEditId = null, chqStatusId = null;
 
 function chqList() { if (!Array.isArray(data.cheques)) data.cheques = []; return data.cheques; }
 function chqStatusLabel(kind, st) { const f = (CHQ_STATUS[kind] || []).find(x => x[0] === st); return f ? f[1] : st; }
