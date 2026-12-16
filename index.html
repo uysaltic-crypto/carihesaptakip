@@ -1318,6 +1318,7 @@
         <button id="gdriveConnectBtn">Google ile Bağlan</button>
         <button id="gdriveBackupBtn" class="primary-btn" disabled>Eşitle / Yedekle (birleştirir)</button>
         <button id="gdriveRestoreBtn" disabled>Buluttan Getir (üzerine yazar)</button>
+        <button id="gdriveForceBtn">Drive'ı bu cihazla değiştir</button>
       </div>
       <div style="border-top:1px solid #E3E8F0; padding-top:10px; margin:6px 0 12px;">
         <label style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">
@@ -1781,13 +1782,31 @@ function updateEmptyDataBanner() {
   });
 }
 
+let _recSnap = null;
+function recCore(o) { const c = Object.assign({}, o); delete c._m; delete c.order; return JSON.stringify(c); }
+function stampChanged() {
+  const snap = {}, now = Date.now();
+  const visit = (prefix, arr) => (arr || []).forEach(o => {
+    if (!o || o.id === undefined) return;
+    const k = prefix + o.id, h = recCore(o);
+    snap[k] = h;
+    if (_recSnap && _recSnap[k] !== h) o._m = now;
+  });
+  Object.keys(data).forEach(k => {
+    if (k === 'transactions' || k === 'invoiceFiles') return;
+    if (Array.isArray(data[k])) visit(k + '|', data[k]);
+  });
+  Object.keys(data.transactions || {}).forEach(a => visit('tx' + a + '|', data.transactions[a]));
+  _recSnap = snap;
+}
+function resetRecSnap() { _recSnap = null; stampChanged(); }
 function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) data = Object.assign({ accounts: [], transactions: {}, reminders: [], vehicles: [], fuelLogs: [], drivers: [], trips: [], tripDefs: [], irsaliyeler: [], seferSayfalari: [], genelSeferPageName: 'Genel', taxEntries: [], txTypeOptions: ['Normal', 'Masraf', 'Resmi', 'İcra', 'Avans'], payMethodOptions: ['Nakit', 'Havale/EFT', 'Çek', 'Senet', 'Kredi Kartı'], kasaEntries: [] }, JSON.parse(raw));
   } catch (e) { /* bozuk veri, sıfırdan başla */ }
   const migrations = [migrateLegacyFuelData, migrateTripTxDescriptions, migrateTripDefsLowercase, migrateRefreshAllTripTx, migrateTripDefsUppercase, migrateTxTypeOptions, migratePayMethodOptions];
-  migrations.forEach(fn => {
+  migrations.concat([resetRecSnap]).forEach(fn => {
     try { fn(); } catch (e) { console.error('Düzeltme (migration) hatası: ' + fn.name, e); }
   });
   try {
@@ -1812,6 +1831,7 @@ function load() {
 
 function save() {
   let ok = true;
+  stampChanged();
   data._savedAt = Date.now();   // iki cihaz birleştirilirken hangi verinin daha yeni olduğunu anlamak için
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
   catch (e) {
@@ -3525,6 +3545,7 @@ document.getElementById('importFile').addEventListener('change', (e) => {
     try {
       const imported = JSON.parse(reader.result);
       data = Object.assign({ accounts: [], transactions: {}, reminders: [], vehicles: [], fuelLogs: [], drivers: [], trips: [], tripDefs: [], irsaliyeler: [], seferSayfalari: [], genelSeferPageName: 'Genel', taxEntries: [] }, stripInvoiceFiles(imported));
+      resetRecSnap();
       save();
       updateTabStyles();
       renderList();
@@ -4079,7 +4100,8 @@ function syncMergeArr(L, R, baseIds, localNewer, stat) {
     const id = String(x.id);
     if (rMap.has(id)) {
       const r = rMap.get(id);
-      if (JSON.stringify(r) === JSON.stringify(x)) out.push(x);
+      if (recCore(r) === recCore(x)) out.push(x);
+      else if ((Number(x._m) || 0) !== (Number(r._m) || 0)) out.push((Number(x._m) || 0) > (Number(r._m) || 0) ? x : r);
       else { stat.conflict++; out.push(localNewer ? x : r); }
     } else if (base.has(id)) stat.removed++;          // diğer cihaz silmiş
     else { out.push(x); stat.localOnly++; }           // bu cihazda yeni
@@ -4146,6 +4168,7 @@ async function gdriveSyncMerge() {
     const remote = stripInvoiceFiles(JSON.parse(txt)) || {};
     const r = syncMergeData(data, Object.assign(SYNC_DEFAULTS(), remote));
     data = Object.assign(SYNC_DEFAULTS(), r.merged);
+    resetRecSnap();
     summary = 'Birleştirildi: ' + syncSummaryText(r.stat);
     save();
     updateTabStyles(); renderList(); renderReminders(); renderVehicles(); updateAlertBanner(); updateRemBadge();
@@ -4179,6 +4202,18 @@ document.getElementById('gdriveBackupBtn').addEventListener('click', () => {
   });
 });
 
+document.getElementById('gdriveForceBtn').addEventListener('click', () => {
+  if (!gdriveAccessToken) { alert('Önce "Google ile Bağlan" ile bağlanın.'); return; }
+  showConfirm('Drive\'daki yedek, bu cihazdaki verilerle TAMAMEN DEĞİŞTİRİLECEK. Diğer cihazda yedeklenmemiş kayıtlar kaybolur. Devam edilsin mi?', async () => {
+    gdriveSetStatus('Drive güncelleniyor...');
+    try {
+      await gdriveRunBackup(null);
+      syncBaseSave(data); sessionSynced = true; markBackupDone();
+      gdriveSetStatus('Drive bu cihazdaki veriyle değiştirildi — ' + new Date().toLocaleString('tr-TR'));
+    } catch (e) { gdriveSetStatus('Başarısız oldu: ' + (e && e.message ? e.message : 'tekrar deneyin')); }
+  });
+});
+
 document.getElementById('gdriveRestoreBtn').addEventListener('click', async () => {
   if (!gdriveAccessToken) return;
   showConfirm('DİKKAT: Buluttaki yedek, bu cihazdaki mevcut verilerin TAMAMEN ÜZERİNE yazılacak; bu cihazda yedeklenmemiş yeni kayıtlar KAYBOLUR. (Her iki tarafı korumak için bunun yerine "Eşitle / Yedekle" kullanın.) Yine de devam edilsin mi?', async () => {
@@ -4192,6 +4227,7 @@ document.getElementById('gdriveRestoreBtn').addEventListener('click', async () =
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const imported = JSON.parse(await gdriveReadText(res));
       data = Object.assign({ accounts: [], transactions: {}, reminders: [], vehicles: [], fuelLogs: [], drivers: [], trips: [], tripDefs: [], irsaliyeler: [], seferSayfalari: [], genelSeferPageName: 'Genel', taxEntries: [] }, stripInvoiceFiles(imported));
+      resetRecSnap();
       save();
       updateTabStyles();
       renderList();
@@ -4199,6 +4235,7 @@ document.getElementById('gdriveRestoreBtn').addEventListener('click', async () =
       renderVehicles();
       updateAlertBanner();
       updateRemBadge();
+      syncBaseSave(data); sessionSynced = true;
       gdriveSetStatus('Buluttan başarıyla getirildi — ' + new Date().toLocaleString('tr-TR'));
     } catch (e) {
       console.error('Google Drive geri yükleme hatası', e);
