@@ -10,10 +10,13 @@ initializeApp();
 
 const WA_TOKEN = defineSecret("WHATSAPP_TOKEN");            // kalıcı (sistem kullanıcısı) erişim token'ı
 const WA_VERIFY = defineSecret("WHATSAPP_VERIFY_TOKEN");    // webhook doğrulama kelimesi
-const WA_SECRET = defineSecret("WHATSAPP_APP_SECRET");      // Meta uygulamasının "App Secret" değeri (imza doğrulaması)
+const WA_SECRET = defineSecret("WHATSAPP_APP_SECRET");      // Meta uygulamasının "App Secret" değeri
+const AI_KEY = defineSecret("ANTHROPIC_API_KEY");           // Claude API anahtarı (irsaliye numarasını okumak için)
 
 const GRAPH = "https://graph.facebook.com/v23.0";
+const AI_MODEL = "claude-sonnet-5-5";
 const MAX_BYTES = 15 * 1024 * 1024;
+const AI_MAX_BYTES = 4.5 * 1024 * 1024;   // yapay zekaya gönderilecek dosya üst sınırı (base64 sonrası API sınırına takılmasın)
 
 const EXT = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
@@ -45,7 +48,50 @@ async function downloadMedia(mediaId, token) {
   return { buf, mime: (info.mime_type || file.headers.get("content-type") || "application/octet-stream").split(";")[0] };
 }
 
-async function handleMessage(msg, contacts, token) {
+// ---- Yapay zeka: irsaliye üzerindeki numarayı (ve yardımcı bilgileri) oku. Hata olursa null döner, akış bozulmaz.
+const AI_SYSTEM =
+  'Sen bir sevk irsaliyesi okuyucususun. Fotoğraf/PDF içindeki belgeden bilgileri çıkar. SADECE şu JSON nesnesini döndür, başka metin yazma: ' +
+  '{"belge_turu":"irsaliye|fatura|diger","numara":"","tarih":"YYYY-MM-DD","firma":"","plaka":"","emin":true}. ' +
+  '"numara" belgenin irsaliye/seri sıra numarasıdır (genelde belgenin sağ üstünde, "No" veya "Seri/Sıra No" yanında). ' +
+  'Vergi numarası, telefon, plaka, ETTN veya tarih ile KARIŞTIRMA. Numarayı belgede yazdığı gibi, harf eki varsa harfiyle birlikte yaz (örn. 32480Ç). ' +
+  'Okuyamadığın alanı boş bırak. Numaradan emin değilsen veya birden fazla aday varsa "emin": false yap.';
+
+async function aiOku(buf, mime, key) {
+  if (!key || buf.length > AI_MAX_BYTES) return null;
+  try {
+    const block = mime === "application/pdf"
+      ? { type: "document", source: { type: "base64", media_type: mime, data: buf.toString("base64") } }
+      : { type: "image", source: { type: "base64", media_type: mime, data: buf.toString("base64") } };
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      signal: AbortSignal.timeout(40000),
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({
+        model: AI_MODEL, max_tokens: 500, system: AI_SYSTEM,
+        messages: [{ role: "user", content: [block, { type: "text", text: "Bu irsaliyenin numarasını oku." }] }],
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { console.warn("Yapay zeka hatası", r.status, j.error && j.error.message); return null; }
+    const text = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+    const a = text.indexOf("{"), b = text.lastIndexOf("}");
+    if (a < 0 || b <= a) return null;
+    const o = JSON.parse(text.slice(a, b + 1));
+    return {
+      belge_turu: String(o.belge_turu || "").slice(0, 20),
+      numara: String(o.numara || "").trim().slice(0, 30),
+      tarih: /^\d{4}-\d\d-\d\d$/.test(o.tarih || "") ? o.tarih : "",
+      firma: String(o.firma || "").slice(0, 120),
+      plaka: String(o.plaka || "").slice(0, 20),
+      emin: o.emin === true,
+    };
+  } catch (e) {
+    console.warn("Yapay zeka okuma başarısız", e.message);
+    return null;
+  }
+}
+
+async function handleMessage(msg, contacts, token, aiKey) {
   const type = msg.type;
   if (type !== "image" && type !== "document") return "atlandı";
   const media = msg[type];
@@ -63,8 +109,10 @@ async function handleMessage(msg, contacts, token) {
   const path = `whatsapp/${docId}.${EXT[mime]}`;
   await getStorage().bucket().file(path).save(buf, { contentType: mime, resumable: false });
 
+  const ai = await aiOku(buf, mime, aiKey);   // kayıt yazılmadan önce okunur; cari program kaydı tek seferde, numarayla birlikte alır
+
   const contact = (contacts || []).find((c) => c.wa_id === msg.from);
-  await ref.set({
+  const rec = {
     name: origName,
     type: mime,
     path,
@@ -74,12 +122,14 @@ async function handleMessage(msg, contacts, token) {
     sentAt: msg.timestamp ? Number(msg.timestamp) * 1000 : Date.now(),
     receivedAt: FieldValue.serverTimestamp(),
     imported: false,
-  });
-  return "kaydedildi";
+  };
+  if (ai) rec.ai = ai;
+  await ref.set(rec);
+  return "kaydedildi" + (ai ? " (no: " + (ai.numara || "okunamadı") + (ai.emin ? "" : ", emin değil") + ")" : " (yapay zeka yok)");
 }
 
 exports.whatsappWebhook = onRequest(
-  { secrets: [WA_TOKEN, WA_VERIFY, WA_SECRET], region: "europe-west1", timeoutSeconds: 60, memory: "512MiB", maxInstances: 5 },
+  { secrets: [WA_TOKEN, WA_VERIFY, WA_SECRET, AI_KEY], region: "europe-west1", timeoutSeconds: 120, memory: "512MiB", maxInstances: 5 },
   async (req, res) => {
     // Meta webhook doğrulaması (panelde "Verify and save" dediğinizde)
     if (req.method === "GET") {
@@ -103,7 +153,7 @@ exports.whatsappWebhook = onRequest(
           const v = ch.value || {};
           for (const msg of v.messages || []) {
             try {
-              results.push(await handleMessage(msg, v.contacts, WA_TOKEN.value()));
+              results.push(await handleMessage(msg, v.contacts, WA_TOKEN.value(), AI_KEY.value()));
             } catch (e) {
               console.error("Mesaj işlenemedi", msg && msg.id, e.message);
               results.push("hata: " + e.message);

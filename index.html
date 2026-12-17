@@ -9930,8 +9930,9 @@ async function renderIrsInbox() {
         ${thumb(r)}
         <div style="flex:1; min-width:180px;">
           <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
+          ${r.aiNo ? `<div style="font-size:12px; color:#A3660F; margin-top:4px;">🤖 Yapay zeka <b>${escapeHtml(r.aiNo)}</b> okudu ama emin değil, görselden kontrol edip kaydedin.</div>` : ''}
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-            <input type="text" class="irsNoInput" data-id="${r.id}" placeholder="İrsaliye no" inputmode="numeric" style="flex:1; min-width:120px;" />
+            <input type="text" class="irsNoInput" data-id="${r.id}" value="${escapeHtml(r.aiNo || '')}" placeholder="İrsaliye no" inputmode="numeric" style="flex:1; min-width:120px;" />
             <button type="button" class="irsSaveBtn" data-id="${r.id}" title="Sadece numarayı kaydet, sefer oluşturma">Sadece no kaydet</button>
             <button type="button" class="irsDelBtn" data-id="${r.id}" style="color:#C43D33;">Sil</button>
           </div>
@@ -9954,7 +9955,7 @@ async function renderIrsInbox() {
       return `<div style="display:flex; gap:10px; padding:8px 0; border-bottom:1px solid #E7EAF0; align-items:center; flex-wrap:wrap;">
         ${thumb(r)}
         <div style="flex:1; min-width:180px;">
-          <div><b>İrs. No: ${escapeHtml(r.irsNo)}</b> <span style="font-size:12px; color:${n ? '#1D8A5B' : '#A3660F'};">${n ? '✔ ' + n + ' sefere bağlı' : '⏳ sefer bekleniyor'}</span></div>
+          <div><b>İrs. No: ${escapeHtml(r.irsNo)}</b>${r.aiAuto && r.irsNo === r.aiNo ? ' <span title="Numarayı yapay zeka okudu; yanlışsa Numarayı değiştir" style="font-size:12px;">🤖</span>' : ''} <span style="font-size:12px; color:${n ? '#1D8A5B' : '#A3660F'};">${n ? '✔ ' + n + ' sefere bağlı' : '⏳ sefer bekleniyor'}</span></div>
           <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
           <div style="display:flex; gap:6px; margin-top:6px;">
             <button type="button" class="irsReopenBtn" data-id="${r.id}">Numarayı değiştir</button>
@@ -11742,7 +11743,10 @@ document.getElementById('remList').addEventListener('click', e => {
       const blob = await st.getBlob(st.ref(storage, x.path));
       const who = x.fromName || x.from || '';
       const name = 'WhatsApp ' + who + ': ' + (x.name || id) + (x.caption ? ' — ' + x.caption : '');
-      await irsInboxPut({ id: 'wa_' + id, name, type: x.type || blob.type, blob, sharedAt: x.sentAt || x.receivedAt || Date.now(), irsNo: '' });
+      const ai = x.ai || null;
+      const aiNo = ai && ai.numara ? String(ai.numara).trim() : '';
+      const auto = !!(aiNo && ai.emin);   // yapay zeka emin olduysa numara doğrudan işlenir, değilse öneri olarak kutuya yazılır
+      await irsInboxPut({ id: 'wa_' + id, name, type: x.type || blob.type, blob, sharedAt: x.sentAt || x.receivedAt || Date.now(), irsNo: auto ? aiNo : '', aiNo, aiAuto: auto, aiFirma: ai ? (ai.firma || '') : '', aiTarih: ai ? (ai.tarih || '') : '' });
       await fs.updateDoc(d.ref, { imported: true });
       await irsReloadIdx();
       const ov = document.getElementById('irsInboxOverlay');
