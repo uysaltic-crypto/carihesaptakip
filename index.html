@@ -378,6 +378,7 @@
       <button id="exportBtn">Yedek indir</button>
       <button id="importBtn">Yedekten yükle</button>
       <button id="planSyncBtn" title="Şoförleri (ehliyet/kart/psikoteknik tarihleriyle) Sefer Planlama programına gönder">🗓 Planlamaya gönder</button>
+      <button id="aiBtn" title="Verilerinize soru sorun, fatura/irsaliye fotoğrafı okutun">🤖 Yapay zeka</button>
       <button id="planPullBtn" title="Planlamadaki gerçekleşen/planlanan seferleri Sefer Ekle kaydına çevir">📥 Planlamadan gelenler</button>
       <input type="file" id="importFile" accept="application/json" style="display:none;" />
     </div>
@@ -11610,6 +11611,99 @@ document.getElementById('remList').addEventListener('click', e => {
     var c = cfg(); if (!c) { alert('Önce "Planlamaya gönder" düğmesiyle sunucu adresini ve anahtarı girin.'); return; }
     try { var v = await veriCek(c); if (kmGuncelle(v)) save(); aktarimPenceresi(v); }
     catch (e) { alert('Planlamadan veri alınamadı: ' + e.message); }
+  });
+
+  /* ---- Yapay zeka: soru sor + belge fotoğrafı oku (istekler planlama sunucusu üzerinden gider) ---- */
+  function aiBaglam() {
+    var n = function (x) { return Math.round((Number(x) || 0) * 100) / 100; };
+    var kes = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
+    var accs = (data.accounts || []).map(function (a) { var b = balanceOf(a.id); return { id: a.id, ad: a.name, tur: accTypeName(a.type), durum: b > 0 ? 'Alacak' : (b < 0 ? 'Borç' : 'Sıfır'), tutar: n(Math.abs(b)), net: b }; });
+    var ad = {}; accs.forEach(function (a) { ad[a.id] = a.ad; });
+    var topA = 0, topB = 0; accs.forEach(function (a) { if (a.net > 0) topA += a.net; else topB -= a.net; });
+    var cariler = accs.filter(function (a) { return a.tutar > 0; }).sort(function (x, y) { return y.tutar - x.tutar; }).map(function (a) { return { ad: a.ad, tur: a.tur, durum: a.durum, tutar: a.tutar }; });
+    var hs = [];
+    Object.keys(data.transactions || {}).forEach(function (id) { (data.transactions[id] || []).forEach(function (t) { if (t.date && t.date >= kes) hs.push({ tarih: t.date, cari: ad[id] || '', borcSutunu: n(t.debit), alacakSutunu: n(t.credit), aciklama: String(t.desc || '').slice(0, 70), irsNo: t.irsNo || '', plaka: t.plaka || '' }); }); });
+    hs.sort(function (x, y) { return x.tarih < y.tarih ? 1 : -1; });
+    var dn = {}; (data.drivers || []).forEach(function (d) { dn[d.id] = d.name; });
+    var vn = {}; (data.vehicles || []).forEach(function (v) { vn[v.id] = v.name; });
+    var seferler = (data.trips || []).filter(function (t) { return t.date >= kes; }).sort(function (x, y) { return x.date < y.date ? 1 : -1; }).slice(0, 500).map(function (t) { return { tarih: t.date, sofor: dn[t.driverId] || '', arac: vn[t.vehicleId] || '', sefer: t.desc, fiyat: t.price, irsaliye: t.irsaliyeNo }; });
+    var yakit = (data.fuelLogs || []).filter(function (f) { return f.date >= kes; }).slice(-200).map(function (f) { return { tarih: f.date, arac: vn[f.vehicleId] || '', tl: f.amount, litre: f.liters, km: f.km }; });
+    var hat = (data.reminders || []).slice(-80).map(function (r) { return { tarih: r.date, aciklama: String(r.desc || '').slice(0, 80), tutar: r.amount, tur: r.type }; });
+    var b = { bugun: new Date().toISOString().slice(0, 10), toplamAlacak: n(topA), toplamBorc: n(topB), cariSayisi: accs.length, cariler: cariler, sonHareketler120gun: hs.slice(0, 400), seferler120gun: seferler, yakitKayitlari: yakit, hatirlaticilar: hat, araclar: Object.keys(vn).map(function (k) { return vn[k]; }), soforler: Object.keys(dn).map(function (k) { return dn[k]; }) };
+    while (JSON.stringify(b).length > 380000 && b.sonHareketler120gun.length > 20) b.sonHareketler120gun = b.sonHareketler120gun.slice(0, Math.floor(b.sonHareketler120gun.length * 0.7));
+    return b;
+  }
+  async function aiPost(c, yol, govde) {
+    var r = await fetch(c.url.replace(/\/+$/, '') + yol + '?k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(govde) });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(j.error || ('Sunucu ' + r.status));
+    return j;
+  }
+  function resimKucult(file) {
+    return new Promise(function (res, rej) {
+      var img = new Image(), u = URL.createObjectURL(file);
+      img.onload = function () { var k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.85).split(',')[1]); };
+      img.onerror = function () { rej(new Error('Resim açılamadı')); };
+      img.src = u;
+    });
+  }
+  function aiPenceresi(c) {
+    var eski = document.getElementById('aiOverlay'); if (eski) eski.remove();
+    var ov = document.createElement('div'); ov.id = 'aiOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+    var gecmis = [];
+    ov.innerHTML = '<div style="background:#fff;border-radius:10px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:18px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">🤖 Yapay zeka asistanı</h3><button id="aiKapat">Kapat</button></div>' +
+      '<div style="margin:10px 0;display:flex;gap:6px"><button id="aiT1" class="primary-btn">Soru sor</button><button id="aiT2">Fatura / irsaliye oku</button></div>' +
+      '<div id="aiP1"><p style="margin:0 0 8px;color:#555;font-size:13px">Soru sorduğunuzda cari bakiyeleri, son 120 günün hareket, sefer ve yakıt özeti yapay zeka servisine gönderilir.</p>' +
+      '<div id="aiOrnek" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>' +
+      '<div id="aiSohbet" style="border:1px solid #d7dce5;border-radius:8px;min-height:120px;max-height:40vh;overflow:auto;padding:10px;margin-bottom:8px;font-size:14px;white-space:pre-wrap"></div>' +
+      '<div style="display:flex;gap:6px"><input id="aiSoru" style="flex:1" placeholder="Örn: Bu ay en çok borcu olan 5 cari kim?"><button id="aiSor" class="primary-btn">Sor</button></div></div>' +
+      '<div id="aiP2" style="display:none"><p style="margin:0 0 8px;color:#555;font-size:13px">Fatura veya irsaliyenin fotoğrafını seçin; numara, tarih, firma, plaka ve tutar okunur. Okunan değerleri mutlaka kontrol edin.</p>' +
+      '<input type="file" id="aiDosya" accept="image/*"> <button id="aiOku" class="primary-btn">Oku</button><div id="aiSonuc" style="margin-top:10px;font-size:14px"></div></div></div>';
+    document.body.appendChild(ov);
+    var $i = function (id) { return ov.querySelector('#' + id); };
+    $i('aiKapat').onclick = function () { ov.remove(); };
+    $i('aiT1').onclick = function () { $i('aiP1').style.display = ''; $i('aiP2').style.display = 'none'; };
+    $i('aiT2').onclick = function () { $i('aiP1').style.display = 'none'; $i('aiP2').style.display = ''; };
+    ['Toplam alacağımızın çoğu hangi carilerde?', 'Bu ay en çok sefer yapan şoför kim?', 'Geçen aya göre yakıt harcaması nasıl değişti?', 'Yaklaşan hatırlatıcılarım neler?'].forEach(function (q) {
+      var b = document.createElement('button'); b.textContent = q; b.style.fontSize = '12px'; b.onclick = function () { $i('aiSoru').value = q; sor(); }; $i('aiOrnek').appendChild(b);
+    });
+    function yaz(rol, t) { var d = document.createElement('div'); d.style.cssText = 'margin-bottom:10px;' + (rol === 'user' ? 'color:#17212F;font-weight:600' : 'color:#222'); d.textContent = (rol === 'user' ? '🧑 ' : '🤖 ') + t; $i('aiSohbet').appendChild(d); $i('aiSohbet').scrollTop = 1e9; return d; }
+    async function sor() {
+      var q = $i('aiSoru').value.trim(); if (!q) return;
+      $i('aiSoru').value = ''; yaz('user', q); var d = yaz('assistant', 'Düşünüyor…'); $i('aiSor').disabled = true;
+      try {
+        var j = await aiPost(c, '/api/ai/sor', { soru: q, baglam: aiBaglam(), gecmis: gecmis });
+        d.textContent = '🤖 ' + j.cevap; gecmis.push({ r: 'user', t: q }, { r: 'assistant', t: j.cevap }); gecmis = gecmis.slice(-6);
+      } catch (e) { d.textContent = '⚠ ' + e.message; }
+      $i('aiSor').disabled = false;
+    }
+    $i('aiSor').onclick = sor; $i('aiSoru').addEventListener('keydown', function (e) { if (e.key === 'Enter') sor(); });
+    $i('aiOku').onclick = async function () {
+      var f = $i('aiDosya').files[0], out = $i('aiSonuc'); if (!f) { out.textContent = 'Önce bir fotoğraf seçin.'; return; }
+      out.textContent = 'Okunuyor…'; $i('aiOku').disabled = true;
+      try {
+        var j = await aiPost(c, '/api/ai/belge', { resim: await resimKucult(f), tip: 'image/jpeg' });
+        if (!j.belge) { out.textContent = 'Belge okunamadı: ' + (j.ham || ''); }
+        else {
+          var b = j.belge, adlar = { belge_turu: 'Belge türü', numara: 'Numara', tarih: 'Tarih', firma: 'Firma', plaka: 'Plaka', sofor: 'Şoför', urun: 'Ürün', miktar: 'Miktar', tutar: 'Tutar', kdv: 'KDV', notlar: 'Notlar' };
+          out.innerHTML = (b.emin === false ? '<div style="color:#b42318;margin-bottom:6px">⚠ Yapay zeka okumadan emin değil, değerleri kontrol edin.</div>' : '') +
+            '<table style="border-collapse:collapse">' + Object.keys(adlar).filter(function (k) { return b[k] !== '' && b[k] != null; }).map(function (k) { return '<tr><td style="padding:3px 12px 3px 0;color:#666">' + adlar[k] + '</td><td><b>' + escapeHtml(String(b[k])) + '</b></td></tr>'; }).join('') + '</table>' +
+            '<div style="margin-top:10px;display:flex;gap:6px"><button id="aiYaz">İrsaliye no ve tarihi Sefer Ekle formuna yaz</button><button id="aiKopya">Panoya kopyala</button></div>';
+          out.querySelector('#aiKopya').onclick = function () { navigator.clipboard && navigator.clipboard.writeText(JSON.stringify(b, null, 1)); };
+          out.querySelector('#aiYaz').onclick = function () {
+            var no = document.getElementById('tripIrsaliyeNo'), dt = document.getElementById('tripDate');
+            if (no && b.numara) no.value = b.numara; if (dt && /^\d{4}-\d\d-\d\d$/.test(b.tarih || '')) dt.value = b.tarih;
+            ov.remove(); var tab = Array.from(document.querySelectorAll('button')).find(function (x) { return x.textContent.trim() === 'Sefer Ekle'; }); if (tab) tab.click();
+          };
+        }
+      } catch (e) { out.textContent = '⚠ ' + e.message; }
+      $i('aiOku').disabled = false;
+    };
+  }
+  document.getElementById('aiBtn').addEventListener('click', function () {
+    var c = cfg() || ayarla(); if (!c) return; aiPenceresi(c);
   });
 
   /* Kayıt yapıldıkça (şoför eklendi/değişti) ayar yapılmışsa otomatik gönder */
