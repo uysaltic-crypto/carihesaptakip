@@ -11718,5 +11718,47 @@ document.getElementById('remList').addEventListener('click', e => {
   }
 })();
 </script>
+<script type="module">
+/* WhatsApp'tan gelen belgeleri (Cloud Function -> Firestore/Storage) yerel "Gelen irsaliyeler" kutusuna aktarır */
+(async function () {
+  const ADMIN = 'uysaltic@gmail.com';
+  const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  let appM, fs, au, st, app;
+  try {
+    [appM, fs, au, st] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-storage.js')]);
+  } catch (e) { console.warn('WhatsApp aktarımı yüklenemedi', e); return; }
+  // Ana programdaki 'cari' uygulaması hazır olana kadar bekle
+  for (let i = 0; i < 120 && !app; i++) {
+    try { app = appM.getApp('cari'); } catch (e) { await new Promise(r => setTimeout(r, 500)); }
+  }
+  if (!app) return;
+  const auth = au.getAuth(app), db = fs.getFirestore(app), storage = st.getStorage(app);
+  let unsub = null, busy = new Set();
+
+  async function importDoc(d) {
+    const x = d.data(), id = d.id;
+    if (busy.has(id)) return; busy.add(id);
+    try {
+      const blob = await st.getBlob(st.ref(storage, x.path));
+      const who = x.fromName || x.from || '';
+      const name = 'WhatsApp ' + who + ': ' + (x.name || id) + (x.caption ? ' — ' + x.caption : '');
+      await irsInboxPut({ id: 'wa_' + id, name, type: x.type || blob.type, blob, sharedAt: x.sentAt || x.receivedAt || Date.now(), irsNo: '' });
+      await fs.updateDoc(d.ref, { imported: true });
+      await irsReloadIdx();
+      const ov = document.getElementById('irsInboxOverlay');
+      if (ov && getComputedStyle(ov).display === 'flex') renderIrsInbox();
+    } catch (e) { console.warn('WhatsApp dosyası alınamadı', id, e); }
+    finally { busy.delete(id); }
+  }
+
+  au.onAuthStateChanged(auth, u => {
+    if (unsub) { unsub(); unsub = null; }
+    if (!u || String(u.email || '').toLowerCase() !== ADMIN) return;
+    const q = fs.query(fs.collection(db, 'whatsappGelen'), fs.where('imported', '==', false));
+    unsub = fs.onSnapshot(q, snap => snap.docChanges().forEach(c => { if (c.type !== 'removed') importDoc(c.doc); }),
+      e => console.warn('whatsappGelen dinlenemedi', e));
+  });
+})();
+</script>
 </body>
 </html>
