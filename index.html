@@ -10051,7 +10051,7 @@ async function renderIrsInbox() {
   }));
   body.querySelectorAll('.irsProcDef').forEach(i => i.addEventListener('input', () => {
     const td = defFor(i.value, vehByName(q('irsProcVeh', i.dataset.id).value));
-    if (td) q('irsProcPrice', i.dataset.id).value = td.price;
+    if (td) { q('irsProcPrice', i.dataset.id).value = td.price; q('irsProcFirmAmt', i.dataset.id).value = td.price; }
   }));
   body.querySelectorAll('.irsProcBtn').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.id, r = byId(id); if (!r) return;
@@ -11765,10 +11765,14 @@ document.getElementById('remList').addEventListener('click', e => {
               '<span>Sefer tanımı</span><input id="aiIsDef" list="aiDefDl" value="' + esc(td ? td.name : '') + '">' +
               '<span>Hakediş (şoför)</span><input type="number" step="0.01" id="aiIsPrice" value="' + (td && td.price > 0 ? td.price : '') + '">' +
               '<span>Firma carisi</span><input id="aiIsFirm" list="aiFirmDl" value="' + esc(acc ? acc.name : '') + '" placeholder="okunan: ' + esc(b.firma) + '">' +
-              '<span>Firma tutarı</span><input type="number" step="0.01" id="aiIsAmt" value="' + (parseFloat(String(b.tutar || '').replace(/\./g, '').replace(',', '.')) || '') + '" placeholder="boşsa firmaya yazılmaz"></div>' +
+              '<span>Firma tutarı</span><input type="number" step="0.01" id="aiIsAmt" value="' + (parseFloat(String(b.tutar || '').replace(/\./g, '').replace(',', '.')) || (td && td.price > 0 ? td.price : '')) + '" placeholder="boşsa firmaya yazılmaz"></div>' +
               '<div style="margin-top:8px;color:#666;font-size:12px">Firma tutarı firma carisinde Borç sütununa (bizim alacağımız) yazılır. Yanlış eşleşen alanı düzeltip onaylayın.</div>' +
               '<button id="aiIsBtn" class="primary-btn" style="margin-top:8px">✔ Onayla ve işle</button><div id="aiIsMsg" style="margin-top:8px;font-weight:600"></div>';
             var g = function (i) { return box.querySelector('#' + i); };
+            g('aiIsDef').addEventListener('input', function () {
+              var t2 = data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value; });
+              if (t2 && t2.price > 0) { g('aiIsPrice').value = t2.price; g('aiIsAmt').value = t2.price; }
+            });
             g('aiIsBtn').onclick = function () {
               var no = g('aiIsNo').value.trim(), date = g('aiIsDate').value;
               var v = data.vehicles.find(function (x) { return x.name === g('aiIsVeh').value; });
