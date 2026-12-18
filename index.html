@@ -9895,12 +9895,17 @@ function ensureIrsInboxModal() {
       <input type="file" id="irsPickInput" accept="image/*,application/pdf,.pdf" multiple style="display:none;" />
       <div style="margin-top:6px; font-size:12px; color:#5B6B82;">veya fotoğrafı/PDF'i buraya <b>sürükleyip bırakın</b> ya da WhatsApp Web'de resme sağ tıklayıp <b>Resmi kopyala</b> dedikten sonra bu pencerede <b>Ctrl+V</b> yapın.</div>
     </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
+      <button type="button" id="irsAiBtn" class="primary-btn">🤖 Yapay zekayla oku ve cariye işle</button>
+      <span id="irsAiStat" style="font-size:12px; color:#5B6B82;">Numara bekleyen fotoğrafları okur; araç, şoför ve sefer tanımı net eşleşenleri şoför ve firma carisine işler, kalanları forma doldurur.</span>
+    </div>
     <div id="irsInboxMsg" style="display:none; font-size:12.5px; padding:8px 10px; border-radius:8px; background:#EAF6EF; color:#1D6B4A; margin-bottom:10px;"></div>
     <div id="irsInboxBody"></div>
     <datalist id="irsDrvDl"></datalist><datalist id="irsVehDl"></datalist><datalist id="irsDefDl"></datalist>
   </div>`;
   document.body.appendChild(ov);
   ov.querySelector('#irsInboxClose').addEventListener('click', closeIrsInbox);
+  ov.querySelector('#irsAiBtn').addEventListener('click', irsAiOkuIsle);
   ov.addEventListener('click', e => { if (e.target === ov) closeIrsInbox(); });
   return ov;
 }
@@ -9957,6 +9962,72 @@ function irsIsleMesaj(o, r) {
     (r.firmAcc ? fmt(o.firmAmount) + ' ' + r.firmAcc.name + ' carisine (borç sütunu) işlendi.' : 'firma carisine hareket yazılmadı.');
 }
 
+function irsPrefVeh(r) { const v = irsFindVehicle(r.aiPlaka); if (v) return v.name; const d = irsFindDriver(r.aiSofor, null); const dv = d && d.vehicleId ? data.vehicles.find(x => x.id === d.vehicleId) : null; return dv ? dv.name : ''; }
+function irsPrefDrv(r) { const v = irsFindVehicle(r.aiPlaka); const d = irsFindDriver(r.aiSofor, v); return d ? d.name : ''; }
+function irsPrefDef(r) { const t = irsFindDef(r.aiUrun, irsFindVehicle(r.aiPlaka)); return t ? t.name : ''; }
+// Yapay zeka ile bekleyen irsaliyeleri oku; net eşleşenleri cariye işle, kalanları forma öner olarak yaz
+let irsAiBusy = false;
+async function irsAiOkuIsle() {
+  if (irsAiBusy) return;
+  const stat = document.getElementById('irsAiStat'), btn = document.getElementById('irsAiBtn');
+  if (typeof window.planCfg !== 'function') { alert('Yapay zeka bağlantısı hazır değil. Sayfayı yenileyin.'); return; }
+  let c = window.planCfg();
+  if (!c || !c.url || !c.key) { c = window.planAyarla(); if (!c) return; }
+  const all = await irsReloadIdx();
+  const pending = all.filter(r => !r.irsNo).sort((a, b) => a.sharedAt - b.sharedAt);
+  const imgs = pending.filter(r => !irsIsPdf(r));
+  const pdfN = pending.length - imgs.length;
+  if (!imgs.length) { irsInboxMsg = pending.length ? 'Bekleyenler PDF; yapay zeka yalnızca fotoğrafları okuyabilir, PDF\'lerin numarasını elle girin.' : 'Numara bekleyen dosya yok.'; await renderIrsInbox(); return; }
+  irsAiBusy = true; btn.disabled = true;
+  const sonuc = { islendi: 0, onerildi: 0, hata: 0, notlar: [] };
+  const num = v => parseFloat(String(v == null ? '' : v).replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
+  try {
+    for (let i = 0; i < imgs.length; i++) {
+      const r = imgs[i];
+      stat.textContent = '🤖 Okunuyor ' + (i + 1) + '/' + imgs.length + '...';
+      try {
+        const b64 = await window.planResimKucult(r.blob);
+        const j = await window.planAiPost(c, '/api/ai/belge', { resim: b64, tip: 'image/jpeg' });
+        const b = (j && j.belge) || {};
+        const no = String(b.numara || '').trim();
+        r.aiNo = no; r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
+        r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
+        let veh = irsFindVehicle(b.plaka);
+        const drv = irsFindDriver(b.sofor, veh);
+        if (!veh && drv && drv.vehicleId) veh = data.vehicles.find(v => v.id === drv.vehicleId) || null;
+        const td = irsFindDef(r.aiUrun, veh);
+        const firmAcc = irsFindFirmAcc(b.firma);
+        const sorun = [];
+        if (!b.emin) sorun.push('emin değil');
+        if (!no) sorun.push('numara yok');
+        if (!r.aiTarih) sorun.push('tarih yok');
+        if (!veh) sorun.push('araç'); if (!drv) sorun.push('şoför'); if (!td) sorun.push('sefer tanımı');
+        if (!sorun.length) {
+          if (findIrsConflict(no, null, veh.id)) sorun.push('aynı araçta mükerrer no');
+          else if (findIrsOtherVehicle(no, null, veh.id).length) sorun.push('no başka araçta da var');
+          else if (irsNoOutsideBooklets(no)) sorun.push('no koçan aralığı dışında');
+        }
+        if (!sorun.length) {
+          const fa = firmAcc ? (r.aiTutar > 0 ? r.aiTutar : (td.price > 0 ? td.price : 0)) : 0;
+          const o = { no, date: r.aiTarih, driver: drv, veh, td, price: td.price > 0 ? td.price : null, firmAccId: firmAcc ? firmAcc.id : null, firmAmount: fa };
+          irsIsleCore(o);
+          r.irsNo = no; r.aiAuto = true;
+          await new Promise(res => setTimeout(res, 5));
+          sonuc.islendi++;
+        } else {
+          sonuc.onerildi++; sonuc.notlar.push((no || r.name) + ': ' + sorun.join(', '));
+        }
+        await irsInboxPut(r);
+      } catch (e) { sonuc.hata++; sonuc.notlar.push(r.name + ': ' + (e.message || e)); }
+    }
+    save();
+    try { renderTrips(); renderList(); } catch (e) {}
+  } finally { irsAiBusy = false; btn.disabled = false; stat.textContent = ''; }
+  irsInboxMsg = '🤖 ' + sonuc.islendi + ' irsaliye sefer + cariye işlendi, ' + sonuc.onerildi + ' tanesi kontrolünüz için forma dolduruldu' + (sonuc.hata ? ', ' + sonuc.hata + ' hata' : '') + (pdfN ? ', ' + pdfN + ' PDF atlandı' : '') + '.' +
+    (sonuc.notlar.length ? ' Kontrol: ' + sonuc.notlar.slice(0, 6).join(' | ') : '') + ' Yapay zeka okumasını mutlaka kontrol edin; yanlışsa "Numarayı değiştir" ile geri alın.';
+  await renderIrsInbox();
+}
+
 async function renderIrsInbox() {
   irsFreeUrls();
   const all = (await irsReloadIdx()).sort((a, b) => b.sharedAt - a.sharedAt);
@@ -9988,17 +10059,17 @@ async function renderIrsInbox() {
           </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="date" class="irsProcDate" data-id="${r.id}" value="${/^\d{4}-\d\d-\d\d$/.test(r.aiTarih || '') ? r.aiTarih : localDateStr()}" style="flex:0 0 140px;" />
-            <input type="text" class="irsProcDrv" data-id="${r.id}" list="irsDrvDl" placeholder="Şoför..." autocomplete="off" style="flex:1; min-width:140px;" />
-            <input type="text" class="irsProcVeh" data-id="${r.id}" list="irsVehDl" placeholder="Araç..." autocomplete="off" style="flex:1; min-width:120px;" />
+            <input type="text" class="irsProcDrv" data-id="${r.id}" list="irsDrvDl" value="${escapeHtml(irsPrefDrv(r))}" placeholder="Şoför..." autocomplete="off" style="flex:1; min-width:140px;" />
+            <input type="text" class="irsProcVeh" data-id="${r.id}" list="irsVehDl" value="${escapeHtml(irsPrefVeh(r))}" placeholder="Araç..." autocomplete="off" style="flex:1; min-width:120px;" />
           </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-            <input type="text" class="irsProcDef" data-id="${r.id}" list="irsDefDl" placeholder="Sefer tanımı..." autocomplete="off" style="flex:1; min-width:160px;" />
-            <input type="number" class="irsProcPrice" data-id="${r.id}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
+            <input type="text" class="irsProcDef" data-id="${r.id}" list="irsDefDl" value="${escapeHtml(irsPrefDef(r))}" placeholder="Sefer tanımı..." autocomplete="off" style="flex:1; min-width:160px;" />
+            <input type="number" class="irsProcPrice" data-id="${r.id}" value="${irsPrefDef(r) ? ((data.tripDefs.find(t => t.name === irsPrefDef(r)) || {}).price || '') : ''}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
             <button type="button" class="irsProcBtn primary-btn" data-id="${r.id}">➕ Sefer + firma carisine işle</button>
           </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="text" class="irsProcFirm" data-id="${r.id}" list="irsFirmDl" value="${escapeHtml((irsFindFirmAcc(r.aiFirma) || {}).name || '')}" placeholder="Firma carisi${r.aiFirma ? ' (okunan: ' + escapeHtml(r.aiFirma) + ')' : ''}..." autocomplete="off" style="flex:1; min-width:160px;" />
-            <input type="number" class="irsProcFirmAmt" data-id="${r.id}" placeholder="Firma tutarı (boşsa firmaya yazılmaz)" step="0.01" style="flex:0 0 230px;" />
+            <input type="number" class="irsProcFirmAmt" data-id="${r.id}" value="${r.aiTutar > 0 ? r.aiTutar : ''}" placeholder="Firma tutarı (boşsa firmaya yazılmaz)" step="0.01" style="flex:0 0 230px;" />
           </div>
         </div>
       </div>`).join('');
@@ -11704,6 +11775,7 @@ document.getElementById('remList').addEventListener('click', e => {
       img.src = u;
     });
   }
+  window.planAiPost = aiPost; window.planResimKucult = resimKucult; window.planCfg = cfg; window.planAyarla = ayarla;
   function aiPenceresi(c) {
     var eski = document.getElementById('aiOverlay'); if (eski) eski.remove();
     var ov = document.createElement('div'); ov.id = 'aiOverlay';
