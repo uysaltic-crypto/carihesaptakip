@@ -9987,7 +9987,17 @@ async function irsAiOkuIsle() {
       stat.textContent = '🤖 Okunuyor ' + (i + 1) + '/' + imgs.length + '...';
       try {
         const b64 = await window.planResimKucult(r.blob);
-        const j = await window.planAiPost(c, '/api/ai/belge', { resim: b64, tip: 'image/jpeg' });
+        let j = null, son = null;
+        for (let d = 0; d < 3 && !j; d++) {
+          try { j = await window.planAiPost(c, '/api/ai/belge', { resim: b64, tip: 'image/jpeg' }); }
+          catch (e) {
+            son = e;
+            if (!/Failed to fetch|NetworkError|Load failed/i.test(String(e && e.message))) throw e;
+            stat.textContent = '🤖 Sunucu uyanıyor, tekrar deneniyor (' + (d + 2) + '/3)...';
+            await new Promise(res => setTimeout(res, 12000));
+          }
+        }
+        if (!j) throw new Error('Planlama sunucusuna ulaşılamadı (' + c.url + '). Sunucu kapalı/uyuyor olabilir ya da adres/anahtar yanlış; ayarı değiştirmek için Planlama senkron düğmesinde İptal\'e basın.');
         const b = (j && j.belge) || {};
         const no = String(b.numara || '').trim();
         r.aiNo = no; r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
