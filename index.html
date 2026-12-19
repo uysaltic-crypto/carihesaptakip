@@ -9948,7 +9948,7 @@ function ensureIrsInboxModal() {
       <div style="margin-top:6px; font-size:12px; color:#5B6B82;">veya fotoğrafı/PDF'i buraya <b>sürükleyip bırakın</b> ya da WhatsApp Web'de resme sağ tıklayıp <b>Resmi kopyala</b> dedikten sonra bu pencerede <b>Ctrl+V</b> yapın.</div>
     </div>
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
-      <button type="button" id="irsAiBtn" class="primary-btn">🤖 Yapay zekayla oku ve cariye işle</button>
+      <button type="button" id="irsAiBtn" class="primary-btn">🤖 Yapay zekayla oku ve cariye işle</button> <button type="button" id="irsAiCfgBtn" title="Yapay zeka adresini / anahtarını değiştir">⚙</button>
       <span id="irsAiStat" style="font-size:12px; color:#5B6B82;">Numara bekleyen fotoğrafları okur; araç, şoför ve sefer tanımı net eşleşenleri şoför ve firma carisine işler, kalanları forma doldurur.</span>
     </div>
     <div id="irsCloudStatus" style="font-size:12px; color:#5B6B82; margin:0 0 8px;"></div>
@@ -9959,6 +9959,13 @@ function ensureIrsInboxModal() {
   document.body.appendChild(ov);
   ov.querySelector('#irsInboxClose').addEventListener('click', closeIrsInbox);
   ov.querySelector('#irsAiBtn').addEventListener('click', irsAiOkuIsle);
+  ov.querySelector('#irsAiCfgBtn').addEventListener('click', () => {
+    let c = null; try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
+    const url = prompt('Yapay zeka okuma adresi (aiBelge fonksiyonunun URL\'si):', (c && c.url) || ''); if (!url) return;
+    const key = prompt('AI_BELGE_KEY:', (c && c.key) || ''); if (!key) return;
+    try { localStorage.setItem('irs-ai-v1', JSON.stringify({ url: url.trim(), key: key.trim() })); } catch (e) {}
+    alert('Kaydedildi. Şimdi tekrar deneyin.');
+  });
   ov.addEventListener('click', e => { if (e.target === ov) closeIrsInbox(); });
   return ov;
 }
@@ -10032,7 +10039,14 @@ async function irsAiOkuIsle() {
     try { localStorage.setItem('irs-ai-v1', JSON.stringify(c)); } catch (e) {}
   }
   const aiCagri = async (govde) => {
-    const r = await fetch(c.url + (c.url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(govde) });
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 90000);
+    let r;
+    try {
+      r = await fetch(c.url + (c.url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(govde), signal: ac.signal });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw new Error('Sunucu 90 sn içinde yanıt vermedi (zaman aşımı). Fonksiyon kayıtlarına (Firebase → Functions → Logs) bakın.');
+      throw new Error('Yapay zeka adresine ulaşılamadı (' + c.url.replace(/^https?:\/\//, '').slice(0, 50) + '). Adres yanlış, fonksiyon yüklenmemiş ya da CORS izni yok olabilir; ⚙ ile adresi kontrol edin.');
+    } finally { clearTimeout(tm); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { if (r.status === 401) { try { localStorage.removeItem('irs-ai-v1'); } catch (e) {} } throw new Error(j.error || ('Sunucu ' + r.status)); }
     return j;
@@ -10052,9 +10066,11 @@ async function irsAiOkuIsle() {
     const jobs = imgs.map(r => sem(async () => { const b64 = await kucult(r.blob); return await aiCagri({ resim: b64, tip: 'image/jpeg' }); }).then(v => ({ v }), e => ({ e })));
     for (let i = 0; i < imgs.length; i++) {
       const r = imgs[i];
+      const t0 = Date.now();
+      const tick = setInterval(() => { stat.textContent = '🤖 Okunuyor ' + (i + 1) + '/' + imgs.length + ' · ' + Math.round((Date.now() - t0) / 1000) + ' sn'; }, 1000);
       stat.textContent = '🤖 Okunuyor ' + (i + 1) + '/' + imgs.length + '...';
       try {
-        const jr = await jobs[i];
+        let jr; try { jr = await jobs[i]; } finally { clearInterval(tick); }
         if (jr.e) throw jr.e;
         const j = jr.v;
         const b = (j && j.belge) || {};
