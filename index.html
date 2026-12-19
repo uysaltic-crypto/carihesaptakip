@@ -9819,19 +9819,45 @@ async function irsInboxAll() {
     rq.onerror = () => { db.close(); rej(rq.error); };
   });
 }
-async function irsInboxPut(rec) {
+async function irsIdbGet(id) {
+  const db = await irsInboxDb();
+  return new Promise((res, rej) => {
+    const rq = db.transaction('files').objectStore('files').get(id);
+    rq.onsuccess = () => { db.close(); res(rq.result || null); };
+    rq.onerror = () => { db.close(); rej(rq.error); };
+  });
+}
+async function irsIdbPut(rec) {
   const db = await irsInboxDb();
   return new Promise((res, rej) => {
     const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').put(rec);
     tx.oncomplete = () => { db.close(); res(); }; tx.onerror = () => { db.close(); rej(tx.error); };
   });
 }
-async function irsInboxDel(id) {
+async function irsIdbDel(id) {
   const db = await irsInboxDb();
   return new Promise((res, rej) => {
     const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').delete(id);
     tx.oncomplete = () => { db.close(); res(); }; tx.onerror = () => { db.close(); rej(tx.error); };
   });
+}
+// Kaydet/sil: önce bu tarayıcıya, sonra (giriş yapılmışsa) buluta — böylece her cihazda aynı liste görünür
+async function irsInboxPut(rec) {
+  rec.updatedAt = Date.now();
+  await irsIdbPut(rec);
+  try { if (window.irsCloud) window.irsCloud.push(rec.id); } catch (e) { console.warn(e); }
+}
+async function irsInboxDel(id) {
+  let ch = 0;
+  try { const r = await irsIdbGet(id); ch = (r && r.cloudChunks) || 0; } catch (e) {}
+  await irsIdbDel(id);
+  try { if (window.irsCloud) window.irsCloud.del(id, ch); } catch (e) { console.warn(e); }
+}
+window.irsCloudStatusText = '';
+function irsSetCloudStatus(t) {
+  window.irsCloudStatusText = t || '';
+  const el = document.getElementById('irsCloudStatus');
+  if (el) el.textContent = window.irsCloudStatusText;
 }
 
 async function irsReloadIdx() {
@@ -9840,6 +9866,7 @@ async function irsReloadIdx() {
   const idx = new Map();
   all.forEach(r => { if (r.irsNo) { const k = irsNorm(r.irsNo); if (!idx.has(k)) idx.set(k, []); idx.get(k).push(r.id); } });
   window.irsFileIdx = idx;
+  try { if (window.irsCloud) window.irsCloud.pushMissing(all); } catch (e) {}
   irsInboxPendingCount = all.filter(r => !r.irsNo).length;
   updateSharedIrsBanner();
   const btn = document.getElementById('openIrsInboxBtn');
@@ -9914,7 +9941,7 @@ function ensureIrsInboxModal() {
       <h3 style="margin:0;">📥 Gelen irsaliyeler</h3>
       <button type="button" id="irsInboxClose">Kapat</button>
     </div>
-    <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">WhatsApp'ta irsaliye fotoğrafına/PDF'ine basılı tutup <b>Paylaş → Cari Takip</b> deyin; dosya buraya düşer. Üzerindeki irsaliye numarasını yazıp kaydedince aynı numaralı seferin yanında <b>📎 İrsaliye</b> düğmesi çıkar.</p>
+    <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">WhatsApp'ta irsaliye fotoğrafına/PDF'ine basılı tutup <b>Paylaş → Cari Takip</b> deyin; dosya buraya düşer. Bulut girişi açıksa dosyalar tüm cihazlarda (ev, dükkân, telefon) aynı görünür. Üzerindeki irsaliye numarasını yazıp kaydedince aynı numaralı seferin yanında <b>📎 İrsaliye</b> düğmesi çıkar.</p>
     <div id="irsDropZone" style="border:2px dashed #B8C4D6; border-radius:10px; padding:12px; margin-bottom:10px; text-align:center; font-size:13px; color:#3A4657; background:#F7F9FC;">
       <button type="button" id="irsPickBtn" class="primary-btn">📎 Bilgisayardan dosya seç</button>
       <input type="file" id="irsPickInput" accept="image/*,application/pdf,.pdf" multiple style="display:none;" />
@@ -9924,6 +9951,7 @@ function ensureIrsInboxModal() {
       <button type="button" id="irsAiBtn" class="primary-btn">🤖 Yapay zekayla oku ve cariye işle</button>
       <span id="irsAiStat" style="font-size:12px; color:#5B6B82;">Numara bekleyen fotoğrafları okur; araç, şoför ve sefer tanımı net eşleşenleri şoför ve firma carisine işler, kalanları forma doldurur.</span>
     </div>
+    <div id="irsCloudStatus" style="font-size:12px; color:#5B6B82; margin:0 0 8px;"></div>
     <div id="irsInboxMsg" style="display:none; font-size:12.5px; padding:8px 10px; border-radius:8px; background:#EAF6EF; color:#1D6B4A; margin-bottom:10px;"></div>
     <div id="irsInboxBody"></div>
     <datalist id="irsDrvDl"></datalist><datalist id="irsVehDl"></datalist><datalist id="irsDefDl"></datalist>
@@ -10019,12 +10047,16 @@ async function irsAiOkuIsle() {
   const sonuc = { islendi: 0, onerildi: 0, hata: 0, notlar: [] };
   const num = v => parseFloat(String(v == null ? '' : v).replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
   try {
+    // Yavaş kısım yapay zeka okuması: aynı anda 3 dosya okutulur; cariye işleme ise sırayla (mükerrer no kontrolü bozulmasın)
+    const sem = (n => { let a = 0; const w = []; return async fn => { if (a >= n) await new Promise(res => w.push(res)); a++; try { return await fn(); } finally { a--; const x = w.shift(); if (x) x(); } }; })(3);
+    const jobs = imgs.map(r => sem(async () => { const b64 = await kucult(r.blob); return await aiCagri({ resim: b64, tip: 'image/jpeg' }); }).then(v => ({ v }), e => ({ e })));
     for (let i = 0; i < imgs.length; i++) {
       const r = imgs[i];
       stat.textContent = '🤖 Okunuyor ' + (i + 1) + '/' + imgs.length + '...';
       try {
-        const b64 = await kucult(r.blob);
-        const j = await aiCagri({ resim: b64, tip: 'image/jpeg' });
+        const jr = await jobs[i];
+        if (jr.e) throw jr.e;
+        const j = jr.v;
         const b = (j && j.belge) || {};
         const no = String(b.numara || '').trim();
         r.aiNo = no; r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
@@ -10072,6 +10104,7 @@ async function renderIrsInbox() {
   const msgEl = document.getElementById('irsInboxMsg');
   msgEl.style.display = irsInboxMsg ? 'block' : 'none';
   msgEl.textContent = irsInboxMsg;
+  irsSetCloudStatus(window.irsCloudStatusText);
   document.getElementById('irsDrvDl').innerHTML = data.drivers.slice().sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(d => `<option value="${escapeHtml(d.name)}"></option>`).join('');
   (function(){ let e = document.getElementById('irsFirmDl'); if (!e) { e = document.createElement('datalist'); e.id = 'irsFirmDl'; document.body.appendChild(e); } e.innerHTML = data.accounts.filter(a => a.type !== 'sofor').slice().sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(a => `<option value="${escapeHtml(a.name)}"></option>`).join(''); })();
   document.getElementById('irsVehDl').innerHTML = data.vehicles.map(v => `<option value="${escapeHtml(v.name)}"></option>`).join('');
@@ -12186,6 +12219,187 @@ document.getElementById('remList').addEventListener('click', e => {
     unsub = fs.onSnapshot(q, snap => snap.docChanges().forEach(c => { if (c.type !== 'removed') importDoc(c.doc); }),
       e => console.warn('whatsappGelen dinlenemedi', e));
   });
+})();
+</script>
+<script type="module">
+/* Gelen irsaliyeleri (fotoğraf/PDF + numara) Firestore ile cihazlar arası eşitler.
+   irsaliyeGelen/{id}  : üst bilgi (numara, ad, tarih, yapay zeka okuması...)
+   irsaliyeDosya/{id}~n: dosyanın base64 parçaları (parça başına ~450 KB; resimler gönderilmeden önce küçültülür) */
+(async function () {
+  const ADMIN = 'uysaltic@gmail.com';
+  const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  const META = 'irsaliyeGelen', DATA = 'irsaliyeDosya';
+  const CH = 600000, MAXB = 4500000, PEND_KEY = 'irs-cloud-del-pending';
+  let appM, fs, au;
+  try {
+    [appM, fs, au] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js')]);
+  } catch (e) { console.warn('İrsaliye bulut eşitlemesi yüklenemedi', e); return; }
+  let app = null;
+  while (!app) { try { app = appM.getApp('cari'); } catch (e) { await new Promise(r => setTimeout(r, 3000)); } }
+  const auth = au.getAuth(app), db = fs.getFirestore(app);
+  const status = t => { try { window.irsSetCloudStatus(t); } catch (e) {} };
+  status('☁ Bulut girişi yok: dosyalar yalnızca bu tarayıcıda. Her cihazda görmek için bulut girişini açın.');
+
+  const encId = s => encodeURIComponent(String(s));
+  let active = false, ready = false, unsub = null, q = Promise.resolve(), queued = new Set(), reloadT = null;
+  const enqueue = fn => { q = q.then(fn).catch(e => console.warn('İrsaliye eşitleme', e)); return q; };
+  const reloadSoon = () => {
+    clearTimeout(reloadT);
+    reloadT = setTimeout(() => {
+      try {
+        const ov = document.getElementById('irsInboxOverlay');
+        if (ov && getComputedStyle(ov).display === 'flex') window.renderIrsInbox(); else window.irsReloadIdx();
+      } catch (e) {}
+    }, 400);
+  };
+  const getPend = () => { try { return JSON.parse(localStorage.getItem(PEND_KEY) || '[]') || []; } catch (e) { return []; } };
+  const setPend = a => { try { localStorage.setItem(PEND_KEY, JSON.stringify(a)); } catch (e) {} };
+
+  const toB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+  function fromB64(b64, type) {
+    const bin = atob(b64), n = bin.length, u8 = new Uint8Array(n);
+    for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
+    return new Blob([u8], { type: type || 'application/octet-stream' });
+  }
+  async function shrink(b) {
+    if (!/^image\//i.test(b.type || '') || b.size < 350000) return b;
+    try {
+      const bmp = await createImageBitmap(b);
+      const sc = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * sc)); c.height = Math.max(1, Math.round(bmp.height * sc));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const out = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.78));
+      return out && out.size < b.size ? out : b;
+    } catch (e) { return b; }
+  }
+  const metaOf = (rec, upd) => ({ id: rec.id, name: rec.name || '', type: rec.type || '', sharedAt: rec.sharedAt || Date.now(), irsNo: rec.irsNo || '', aiNo: rec.aiNo || '', aiAuto: !!rec.aiAuto, aiFirma: rec.aiFirma || '', aiTarih: rec.aiTarih || '', aiPlaka: rec.aiPlaka || '', aiSofor: rec.aiSofor || '', aiUrun: rec.aiUrun || '', aiTutar: Number(rec.aiTutar) || 0, updatedAt: upd });
+  const pick = x => ({ name: x.name || '', type: x.type || '', sharedAt: x.sharedAt || Date.now(), irsNo: x.irsNo || '', aiNo: x.aiNo || '', aiAuto: !!x.aiAuto, aiFirma: x.aiFirma || '', aiTarih: x.aiTarih || '', aiPlaka: x.aiPlaka || '', aiSofor: x.aiSofor || '', aiUrun: x.aiUrun || '', aiTutar: Number(x.aiTutar) || 0 });
+
+  async function pushRec(id) {
+    if (!active) return;
+    const rec = await window.irsIdbGet(id);
+    if (!rec) return;
+    const e = encId(id), metaRef = fs.doc(db, META, e);
+    const upd = rec.updatedAt || rec.sharedAt || Date.now();
+    const meta = metaOf(rec, upd);
+    if (!rec.cloudSynced) {
+      if (!rec.blob) return;
+      const blob = await shrink(rec.blob);
+      if (blob.size > MAXB) {
+        if (!rec.cloudSkip) { rec.cloudSkip = true; await window.irsIdbPut(rec); status('⚠ ' + (rec.name || id) + ' çok büyük (4,5 MB üstü); buluta gönderilmedi, yalnızca bu tarayıcıda kalır.'); }
+        return;
+      }
+      const b64 = await toB64(blob), parts = [];
+      for (let i = 0; i < b64.length; i += CH) parts.push(b64.slice(i, i + CH));
+      meta.chunks = parts.length; meta.size = blob.size; meta.type = blob.type || rec.type || '';
+      const batch = fs.writeBatch(db);
+      parts.forEach((d, n) => batch.set(fs.doc(db, DATA, e + '~' + n), { id: id, n: n, d: d }));
+      batch.set(metaRef, meta);
+      await batch.commit();
+      const cur = await window.irsIdbGet(id);
+      if (cur) { cur.cloudSynced = true; cur.cloudChunks = parts.length; cur.cloudAt = Date.now(); if (!cur.updatedAt) cur.updatedAt = upd; await window.irsIdbPut(cur); }
+    } else {
+      meta.chunks = rec.cloudChunks || 0; meta.size = rec.blob ? rec.blob.size : 0;
+      await fs.setDoc(metaRef, meta);
+    }
+  }
+  function push(id) {
+    if (!active || queued.has(id)) return;
+    queued.add(id);
+    enqueue(async () => { queued.delete(id); await pushRec(id); });
+  }
+  function pushMissing(all) {
+    if (!active || !ready) return;
+    (all || []).forEach(r => { if (!r.cloudSynced && !r.cloudSkip && r.blob) push(r.id); });
+  }
+  async function delRemote(id, chunks) {
+    const e = encId(id), ref = fs.doc(db, META, e);
+    let n = chunks || 0;
+    try { const s = await fs.getDoc(ref); if (s.exists()) n = Math.max(n, s.data().chunks || 0); } catch (er) {}
+    const b = fs.writeBatch(db);
+    for (let i = 0; i < n; i++) b.delete(fs.doc(db, DATA, e + '~' + i));
+    b.delete(ref);
+    await b.commit();
+  }
+  function del(id, chunks) {
+    if (!active) { const p = getPend(); if (p.indexOf(id) < 0) { p.push(id); setPend(p); } return; }
+    enqueue(() => delRemote(id, chunks));
+  }
+
+  async function readBlob(e, n, type) {
+    const parts = [];
+    for (let i = 0; i < n; i++) {
+      const s = await fs.getDoc(fs.doc(db, DATA, e + '~' + i));
+      if (!s.exists()) return null;
+      parts.push(s.data().d || '');
+    }
+    return n ? fromB64(parts.join(''), type) : null;
+  }
+  // true: yerel depo değişti
+  async function applyDoc(d) {
+    const x = d.data(), id = x.id;
+    if (!id || getPend().indexOf(id) >= 0) return false;
+    const cur = await window.irsIdbGet(id);
+    if (cur) {
+      let ch = false;
+      if (!cur.cloudSynced) { cur.cloudSynced = true; cur.cloudChunks = x.chunks || 0; cur.cloudAt = Date.now(); ch = true; }
+      if ((x.updatedAt || 0) > (cur.updatedAt || 0)) { Object.assign(cur, pick(x), { updatedAt: x.updatedAt }); ch = true; }
+      else if ((cur.updatedAt || 0) > (x.updatedAt || 0)) push(id);   // yerel değişiklik daha yeni: buluta gönder
+      if (ch) await window.irsIdbPut(cur);
+      return ch;
+    }
+    const blob = await readBlob(d.id.split('~')[0], x.chunks || 0, x.type);
+    if (!blob) return false;
+    await window.irsIdbPut(Object.assign({ id: id, blob: blob, irsNo: '', updatedAt: x.updatedAt || 0, cloudSynced: true, cloudChunks: x.chunks || 0, cloudAt: Date.now() }, pick(x)));
+    return true;
+  }
+
+  function onSnap(snap) {
+    const docs = snap.docs.slice(), fromCache = snap.metadata.fromCache;
+    enqueue(async () => {
+      let changed = false;
+      for (const c of snap.docChanges()) {
+        if (c.type === 'removed') continue;
+        try { if (await applyDoc(c.doc)) changed = true; } catch (e) { console.warn('İrsaliye indirilemedi', c.doc.id, e); }
+      }
+      let becameReady = false;
+      if (!fromCache) {
+        const ids = new Set(docs.map(d => d.data().id));
+        const all = await window.irsInboxAll();
+        const synced = all.filter(r => r.cloudSynced);
+        const gone = synced.filter(r => !ids.has(r.id) && Date.now() - (r.cloudAt || 0) > 120000);
+        if (gone.length > 5 && gone.length > synced.length * 0.5) {
+          for (const r of gone) { r.cloudSynced = false; await window.irsIdbPut(r); }   // şüpheli toplu silme: yerel kopyaları koru, yeniden gönder
+        } else {
+          for (const r of gone) { await window.irsIdbDel(r.id); changed = true; }
+        }
+        if (!ready) { ready = true; becameReady = true; }
+        status('☁ Bulutla eşitli: ev, dükkân ve telefonda aynı liste görünür.');
+      }
+      if (changed || becameReady) reloadSoon();
+    });
+  }
+
+  au.onAuthStateChanged(auth, u => {
+    if (unsub) { unsub(); unsub = null; }
+    ready = false; active = false;
+    if (!u) { status('☁ Bulut girişi yok: dosyalar yalnızca bu tarayıcıda. Her cihazda görmek için bulut girişini açın.'); return; }
+    if (String(u.email || '').toLowerCase() !== ADMIN) { status('☁ Bulut eşitleme yalnızca yönetici hesabıyla çalışır.'); return; }
+    active = true;
+    status('☁ Bulutla eşitleniyor…');
+    getPend().forEach(id => { enqueue(() => delRemote(id, 0)); });
+    setPend([]);
+    unsub = fs.onSnapshot(fs.collection(db, META), onSnap, e => {
+      active = false;
+      status(e && e.code === 'permission-denied'
+        ? '☁ İzin yok: Firestore kurallarına irsaliyeGelen ve irsaliyeDosya koleksiyonları eklenmeli. Dosyalar şimdilik yalnızca bu tarayıcıda.'
+        : '☁ Bulut bağlantı hatası: ' + ((e && e.message) || e));
+    });
+  });
+
+  window.irsCloud = { push, pushMissing, del, get active() { return active; } };
+  try { window.irsReloadIdx(); } catch (e) {}
 })();
 </script>
 </body>
