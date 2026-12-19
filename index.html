@@ -364,6 +364,7 @@
     .perkm-bar-fill { transition: none; }
   }
 </style>
+<style>#hkResult .hkAliasOff{display:none !important;}#hkResult.hkDayOnly > *:not(.hkKeep){display:none !important;}</style>
 </head>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -734,6 +735,7 @@
         <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in ayındaki seferleri karşılaştır (ay bazlı)</label>
         <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkCiciOnly" checked /> Programda sadece sefer adında "CİCİ" geçenleri karşılaştır</label>
         <button class="btn" id="hkExportBtn" style="display:none;">Sonucu Excel'e aktar</button>
+        <button class="btn" id="hkExportDayBtn" style="display:none;">Sadece gün bazlı raporu aktar</button>
       </div>
       <div id="hkMsg" style="font-size:12px; margin-top:8px; color:#5B6B82;"></div>
       <div class="summary" id="hkSummary" style="margin-top:10px;"></div>
@@ -10928,6 +10930,22 @@ document.getElementById('remList').addEventListener('click', e => {
     return t.replace(/^0+(?=.)/, '').toLocaleUpperCase('tr-TR');
   }
   const normPl = v => String(v == null ? '' : v).toLocaleUpperCase('tr-TR').replace(/[^0-9A-ZĞÜŞİÖÇ]/g, '');
+  // Kalıcı plaka eşleştirme tablosu: Excel'deki (yanlış) yazım -> programdaki araç adı
+  const PL_ALIAS_KEY = 'hkPlateAlias';
+  const plAliasLoad = () => { try { return JSON.parse(localStorage.getItem(PL_ALIAS_KEY) || '{}') || {}; } catch (_) { return {}; } };
+  const plAliasSave = o => { try { localStorage.setItem(PL_ALIAS_KEY, JSON.stringify(o)); } catch (_) {} };
+  const plFold = v => normPl(v).replace(/O/g, '0').replace(/[Iİ]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
+  function plLev(a, b) {
+    const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+    let prev = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+    return prev[n];
+  }
+  function plSuggest(raw, vehicles) {
+    const f = plFold(raw); const out = [];
+    vehicles.forEach(v => { const d = plLev(f, plFold(v.name)); if (d <= 2) out.push({ name: v.name, d }); });
+    return out.sort((a, b) => a.d - b.d);
+  }
   function toIso(v) {
     if (v == null || v === '') return '';
     if (typeof v === 'number') {
@@ -10984,6 +11002,7 @@ document.getElementById('remList').addEventListener('click', e => {
   }
 
   function compare() {
+    { const al = plAliasLoad(); hkExcelRows.forEach(r => { if (r.plakaOrj === undefined) r.plakaOrj = r.plaka; const m = al[normPl(r.plakaOrj)]; r.plaka = m || r.plakaOrj; }); }
     const rangeOnly = document.getElementById('hkRangeOnly').checked;
     const dates = hkExcelRows.map(r => r.tarih).filter(Boolean).sort();
     const minD = dates[0] || '', maxD = dates[dates.length - 1] || '';
@@ -11070,18 +11089,52 @@ document.getElementById('remList').addEventListener('click', e => {
       card("Excel'de var, programda yok", h.missingInApp.length, true) + card("Programda var, Excel'de yok", h.missingInExcel.length, true) +
       card("Excel'de mükerrer", h.dupExcel.length, true);
     const sec = (title, note, body) => '<p style="font-weight:600; font-size:14px; margin:16px 0 4px;">' + title + '</p><p style="font-size:12px; color:#5B6B82; margin:0 0 6px;">' + note + '</p>' + body;
-    document.getElementById('hkResult').innerHTML =
+    const progPl = new Set((data.vehicles || []).map(v => normPl(v.name)));
+    const al = plAliasLoad();
+    const unm = new Map();
+    hkExcelRows.forEach(r => { const k = normPl(r.plakaOrj !== undefined ? r.plakaOrj : r.plaka); if (!k || al[k] || progPl.has(k)) return; if (!unm.has(k)) unm.set(k, { raw: r.plakaOrj !== undefined ? r.plakaOrj : r.plaka, n: 0 }); unm.get(k).n++; });
+    const vopts = sel => '<option value="">— araç seç —</option>' + (data.vehicles || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'tr')).map(v => '<option value="' + e(v.name) + '"' + (v.name === sel ? ' selected' : '') + '>' + e(v.name) + '</option>').join('');
+    const aliasHtml =
+      sec('Eşleşmeyen plakalar', "Excel'deki bu plakalar programdaki hiçbir araçla birebir eşleşmiyor (yazım hatası olabilir). Eşleştirdiklerin kaydedilir ve sonraki Excel'lerde de uygulanır.",
+        (unm.size ? table(['Excel\'deki plaka', 'Satır', 'Programdaki araç', 'İşlem'], Array.from(unm.entries()).map(([k, u]) => {
+          const sg = plSuggest(u.raw, data.vehicles || []);
+          return [e(u.raw), u.n, '<select class="hkAliasSel" data-k="' + e(k) + '">' + vopts(sg.length ? sg[0].name : '') + '</select>' + (sg.length ? ' <span style="font-size:11px;color:#5B6B82">öneri: ' + e(sg.map(x => x.name).join(', ')) + '</span>' : ''),
+            '<button class="hkAliasBtn" data-k="' + e(k) + '">Eşleştir</button>'];
+        })) : '<p style="font-size:12px;color:#1D8A5B">Tüm plakalar programdaki araçlarla eşleşiyor.</p>') +
+        (Object.keys(al).length ? '<p style="font-weight:600; font-size:13px; margin:10px 0 4px;">Kayıtlı eşleştirmeler</p>' + table(['Excel\'deki yazım', 'Programdaki araç', 'İşlem'], Object.entries(al).map(([k, v]) => [e(k), e(v), '<button class="hkAliasDel" data-k="' + e(k) + '">Kaldır</button>'])) : ''));
+    document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
+    document.getElementById('hkResult').innerHTML = '<div class="hkKeep" style="margin:6px 0;font-size:13px;">Görünüm: <select id="hkView"><option value="all"' + (window._hkView === 'all' ? ' selected' : '') + '>Tüm rapor</option><option value="day"' + (window._hkView === 'all' ? '' : ' selected') + '>Sadece gün bazlı sefer sayısı</option></select></div><div class="' + (window._hkView === 'all' ? '' : 'hkAliasOff') + '">' + aliasHtml + '</div>' +
       sec("Excel'de var, programda işlenmemiş", "Hakedişte görünen ama şoföre işlenmemiş irsaliye no'ları. Aynı araç ve aynı günde programda eşleşmeyen bir no varsa yan sütunda görünür (yanlış yazılmış no olabilir).",
         table(['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Programdaki tarih', 'Açıklama', 'Plaka', 'Excel tarihi', 'Firma', 'Excel kaynağı', 'İşlem'], h.missingInApp.map((r, i) => [e(r.noRaw), e(h.progNoForRow.get(r) || '—'), e(h.progDateForRow.get(r) || '—'), e(r.aciklama) || '—', e(r.plaka) || '—', fd(r.tarih), e(r.firma) || '—', e(r.kaynak), '<button class="btn" data-hk-match="' + i + '" style="padding:4px 10px; font-size:12px;">Elle eşleştir</button>']))) +
       sec("Programda işlenmiş, Excel'de yok", "Şoföre işlediğin ama hakediş dosyasında bulunmayan no'lar (İstanbul tek/çift seferleri hariç). Yan sütunda aynı araç ve aynı günde Excel'de eşleşmeyen no varsa gösterilir." + (h.months.length ? ' (karşılaştırılan ay: ' + h.months.map(m => TR_MONTHS[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4)).join(', ') + ').' : '.'),
         table(['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Excel tarihi', 'Programdaki tarih', 'Şoför', 'Açıklama', 'Plaka', 'İşlem'], h.missingInExcel.map((t, i) => [e(t.irsaliyeNo), e(h.exNoForTrip.get(t.id) || '—'), e(h.exDateForTrip.get(t.id) || '—'), fd(t.date), tripWho(t), e(t.desc || '') || '—', e(h.vehName(t.vehicleId)) || '—', '<button class="btn" data-hk-match2="' + i + '" style="padding:4px 10px; font-size:12px;">Elle eşleştir</button>']))) +
-      sec('Araç / gün bazında sefer sayısı', "Excel'deki (benzersiz irsaliye no) ve programdaki sefer adedi, plaka ve gün bazında. Farklı olan günler kırmızı gösterilir.",
+      '<div class="hkKeep">' + sec('Araç / gün bazında sefer sayısı', "Excel'deki (benzersiz irsaliye no) ve programdaki sefer adedi, plaka ve gün bazında. Farklı olan günler kırmızı gösterilir.",
         '<label style="font-size:12px;"><input type="checkbox" id="hkDayOnlyDiff" ' + (window._hkDayOnlyDiff === false ? '' : 'checked') + '> Sadece farklı olan günleri göster</label>' +
         '<p style="font-weight:600; font-size:13px; margin:10px 0 4px;">Araç toplamı (seçilen aralık)</p>' +
-        table(['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program − Excel)', 'Gün sayısı', 'Farklı gün'], h.plateRows.map(a => [e(a.plaka), a.ex, a.pr, '<b style="color:' + (a.pr === a.ex ? '#1D8A5B' : '#C43D33') + '">' + (a.pr - a.ex > 0 ? '+' : '') + (a.pr - a.ex) + '</b>', a.days, a.diffDays])) +
+        table(['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program − Excel)', 'Gün sayısı', 'Farklı gün', 'Yanlış plaka eşleştir'], h.plateRows.map(a => {
+          const k = normPl(a.plaka); const alN = Object.entries(al).filter(([x, v]) => normPl(v) === k);
+          const label = e(a.plaka) + alN.map(([x]) => ' <span style="font-size:11px;color:#2F6FE0">(Excel\'de yanlış: ' + e(x) + ' <button class="hkAliasDel" data-k="' + e(x) + '">geri al</button>)</span>').join('');
+          let act = '';
+          if (!progPl.has(k)) { const sg = plSuggest(a.plaka, data.vehicles || []); act = '<select class="hkAliasSel">' + vopts(sg.length ? sg[0].name : '') + '</select> <button class="hkAliasBtn" data-k="' + e(k) + '">Eşleştir</button>'; }
+          return [label, a.ex, a.pr, '<b style="color:' + (a.pr === a.ex ? '#1D8A5B' : '#C43D33') + '">' + (a.pr - a.ex > 0 ? '+' : '') + (a.pr - a.ex) + '</b>', a.days, a.diffDays, act];
+        })) +
         '<p style="font-weight:600; font-size:13px; margin:12px 0 4px;">Gün gün</p>' +
-        table(['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', 'Excel no\'lar', 'Programdaki no\'lar'], h.dayRows.filter(x => window._hkDayOnlyDiff === false || x.ex !== x.pr).map(x => [fd(x.date), e(x.plaka), x.ex, x.pr, '<b style="color:' + (x.pr === x.ex ? '#1D8A5B' : '#C43D33') + '">' + (x.pr - x.ex > 0 ? '+' : '') + (x.pr - x.ex) + '</b>', e(x.exNos.join(', ')) || '—', e(x.prNos.join(', ')) || '—']))) +
-      sec("Excel'de mükerrer no", 'Aynı plaka ve aynı firma için birden fazla satırda geçen irsaliye no (aynı no farklı firmalara yazılmışsa mükerrer sayılmaz).',
+        '<div style="margin:0 0 8px;font-size:12px;">Gruplama: <select id="hkDayGroup"><option value="date"' + (window._hkDayGroup === 'plate' ? '' : ' selected') + '>Tarihe göre (düz liste)</option><option value="plate"' + (window._hkDayGroup === 'plate' ? ' selected' : '') + '>Plakaya göre grupla</option></select> ' +
+        'Plaka: <select id="hkDayPlate"><option value="">Tümü</option>' + h.plateRows.map(a => '<option value="' + e(a.plaka) + '"' + (window._hkDayPlate === a.plaka ? ' selected' : '') + '>' + e(a.plaka) + '</option>').join('') + '</select></div>' +
+        (() => {
+          const diffC = x => '<b style="color:' + (x.pr === x.ex ? '#1D8A5B' : '#C43D33') + '">' + (x.pr - x.ex > 0 ? '+' : '') + (x.pr - x.ex) + '</b>';
+          const rows = h.dayRows.filter(x => (window._hkDayOnlyDiff === false || x.ex !== x.pr) && (!window._hkDayPlate || x.plaka === window._hkDayPlate));
+          if (window._hkDayGroup !== 'plate')
+            return table(['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel no'lar", "Programdaki no'lar"], rows.map(x => [fd(x.date), e(x.plaka), x.ex, x.pr, diffC(x), e(x.exNos.join(', ')) || '—', e(x.prNos.join(', ')) || '—']));
+          const g = new Map(); rows.forEach(x => { if (!g.has(x.plaka)) g.set(x.plaka, []); g.get(x.plaka).push(x); });
+          if (!g.size) return '<p style="font-size:12px;opacity:.7">Gösterilecek kayıt yok.</p>';
+          return Array.from(g.entries()).sort((a, b) => a[0].localeCompare(b[0], 'tr')).map(([pl, arr]) => {
+            const ex = arr.reduce((t, x) => t + x.ex, 0), pr = arr.reduce((t, x) => t + x.pr, 0);
+            return '<details open style="margin:6px 0;"><summary style="cursor:pointer;font-weight:600;font-size:13px;">' + e(pl) + ' — Excel ' + ex + ' / Program ' + pr + ' (fark ' + (pr - ex > 0 ? '+' : '') + (pr - ex) + ', ' + arr.length + ' gün)</summary>' +
+              table(['Tarih', 'Excel', 'Program', 'Fark', "Excel no'lar", "Programdaki no'lar"], arr.map(x => [fd(x.date), x.ex, x.pr, diffC(x), e(x.exNos.join(', ')) || '—', e(x.prNos.join(', ')) || '—'])) + '</details>';
+          }).join('');
+        })()) +
+      '</div>' + sec("Excel'de mükerrer no", 'Aynı plaka ve aynı firma için birden fazla satırda geçen irsaliye no (aynı no farklı firmalara yazılmışsa mükerrer sayılmaz).',
         table(['İrsaliye no', 'Plaka', 'Satırlar'], h.dupExcel.map(l => [e(l[0].noRaw), e(l[0].plaka) || '—', l.map(r => e(r.kaynak)).join('<br>')]))) +
       sec('Elle eşleştirilenler', "Excel'deki no ile programdaki no birbirinden farklı olduğu halde senin eşleştirdiğin kayıtlar. Sefer kayıtlarına dokunulmaz; yalnızca bu karşılaştırmada eşleşmiş sayılırlar.",
         table(['Excel irsaliye no', 'Programdaki no', 'Plaka', 'Tarih', 'İşlem'], (function () {
@@ -11090,6 +11143,7 @@ document.getElementById('remList').addEventListener('click', e => {
           return rows;
         })()));
     document.getElementById('hkExportBtn').style.display = 'inline-block';
+    document.getElementById('hkExportDayBtn').style.display = 'inline-block';
   }
 
   document.getElementById('hkResult').addEventListener('click', ev => {
@@ -11138,8 +11192,22 @@ document.getElementById('remList').addEventListener('click', e => {
     }
   });
 
+  document.getElementById('hkResult').addEventListener('click', ev => {
+    const t = ev.target; if (!t || !t.dataset) return;
+    if (t.classList.contains('hkAliasBtn')) {
+      const tr = t.closest('tr'); const sel = tr && tr.querySelector('.hkAliasSel');
+      if (!sel || !sel.value) { alert('Önce programdaki aracı seç.'); return; }
+      const al = plAliasLoad(); al[t.dataset.k] = sel.value; plAliasSave(al); compare(); render();
+    } else if (t.classList.contains('hkAliasDel')) {
+      const al = plAliasLoad(); delete al[t.dataset.k]; plAliasSave(al); compare(); render();
+    }
+  });
   document.getElementById('hkResult').addEventListener('change', ev => {
-    if (ev.target && ev.target.id === 'hkDayOnlyDiff') { window._hkDayOnlyDiff = ev.target.checked; render(); }
+    if (!ev.target) return;
+    if (ev.target.id === 'hkDayOnlyDiff') { window._hkDayOnlyDiff = ev.target.checked; render(); }
+    else if (ev.target.id === 'hkView') { window._hkView = ev.target.value; render(); }
+    else if (ev.target.id === 'hkDayGroup') { window._hkDayGroup = ev.target.value; render(); }
+    else if (ev.target.id === 'hkDayPlate') { window._hkDayPlate = ev.target.value; render(); }
   });
   document.getElementById('hkFile').addEventListener('change', async ev => {
     const files = Array.from(ev.target.files || []);
@@ -11162,6 +11230,19 @@ document.getElementById('remList').addEventListener('click', e => {
   document.getElementById('hkRangeOnly').addEventListener('change', () => { if (hkExcelRows.length) compare(); });
   document.getElementById('hkCiciOnly').addEventListener('change', () => { if (hkExcelRows.length) compare(); });
 
+  document.getElementById('hkExportDayBtn').addEventListener('click', () => {
+    const h = hkLast; if (!h) return;
+    const wb = XLSX.utils.book_new();
+    const add = (name, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
+    const plSel = window._hkDayPlate || '';
+    const onlyDiff = window._hkDayOnlyDiff !== false;
+    const pr = h.plateRows.filter(a => !plSel || a.plaka === plSel);
+    add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün']].concat(pr.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays])));
+    let dr = h.dayRows.filter(x => (!onlyDiff || x.ex !== x.pr) && (!plSel || x.plaka === plSel));
+    if (window._hkDayGroup === 'plate') dr = dr.slice().sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr') || a.date.localeCompare(b.date));
+    add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel no'lar", "Programdaki no'lar"]].concat(dr.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exNos.join(', '), x.prNos.join(', ')])));
+    XLSX.writeFile(wb, 'hakedis-gun-bazli-sefer-' + todayStr() + '.xlsx');
+  });
   document.getElementById('hkExportBtn').addEventListener('click', () => {
     const h = hkLast; if (!h) return;
     const wb = XLSX.utils.book_new();
