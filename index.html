@@ -742,6 +742,22 @@
       <div class="summary" id="hkSummary" style="margin-top:10px;"></div>
       <div id="hkResult"></div>
     </div>
+
+    <div id="hkProgBox" style="background:#fff; border:1px solid #D7DCE5; border-radius:13px; padding:14px 16px; margin:0 0 18px;">
+      <p style="font-weight:600; font-size:15px; margin:0 0 4px;">Programda işlenen irsaliyeler raporu</p>
+      <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">Excel yüklemeden, seçtiğin tarih aralığında şoförlere işlenmiş tüm irsaliye no'larını listeler. Tarih boş bırakılırsa tüm kayıtlar gelir. Aynı no birden fazla seferde geçiyorsa <b style="color:#C43D33;">mükerrer</b> olarak işaretlenir.</p>
+      <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+        <label style="font-size:12px; color:#3A4657;">Tarih aralığı: <input type="date" id="hkpFrom" /> – <input type="date" id="hkpTo" /> <button class="btn" type="button" id="hkpClear">Temizle</button></label>
+        <label style="font-size:12px; color:#3A4657;">Araç: <select id="hkpVeh"><option value="">Tümü</option></select></label>
+        <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkpCici" /> Sadece sefer adında "CİCİ" geçenler</label>
+        <button class="btn" type="button" id="hkpRun">Raporu Getir</button>
+        <button class="btn" type="button" id="hkpXls" style="display:none;">Excel'e aktar</button>
+        <button class="btn" type="button" id="hkpPrint" style="display:none;">Yazdır / PDF</button>
+      </div>
+      <div id="hkpMsg" style="font-size:12px; margin-top:8px; color:#5B6B82;"></div>
+      <div class="summary" id="hkpSummary" style="margin-top:10px;"></div>
+      <div id="hkpResult"></div>
+    </div>
   </div>
 
   <div id="irsaliyeKontrolView" style="display:none;">
@@ -11270,6 +11286,105 @@ document.getElementById('remList').addEventListener('click', e => {
     add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok", "Excel no'lar", "Programdaki no'lar"]].concat(h.dayRows.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exOnly.join(', '), x.prOnly.join(', '), x.exNos.join(', '), x.prNos.join(', ')])));
     add('Excelde mükerrer', [['İrsaliye no', 'Plaka', 'Satırlar']].concat(h.dupExcel.map(l => [l[0].noRaw, l[0].plaka, l.map(r => r.kaynak).join(' | ')])));
     XLSX.writeFile(wb, 'hakedis-irsaliye-karsilastirma-' + todayStr() + '.xlsx');
+  });
+})();
+</script>
+
+<script>
+// ---- Hakediş Karşılaştırma ekranı: programda işlenen irsaliyeler raporu (tarih aralıklı) ----
+(function(){
+  let last = null;
+  const e = s => escapeHtml(String(s == null ? '' : s));
+  const normNo = v => String(v == null ? '' : v).trim().replace(/\.0+$/, '').replace(/[^0-9A-Za-zĞÜŞİÖÇğüşıöç]/g, '').replace(/^0+(?=.)/, '').toLocaleUpperCase('tr-TR');
+  const vehName = id => { const v = (data.vehicles || []).find(x => x.id === id); return v ? v.name : ''; };
+  const drvName = id => { const d = (data.drivers || []).find(x => x.id === id); return d ? d.name : 'Silinmiş şoför'; };
+  const num = n => Number(n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  function fillVehicles() {
+    const sel = document.getElementById('hkpVeh'); if (!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">Tümü</option>' + (data.vehicles || []).slice()
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'tr'))
+      .map(v => '<option value="' + e(v.id) + '">' + e(v.name) + '</option>').join('');
+    sel.value = cur;
+  }
+
+  function build() {
+    const from = document.getElementById('hkpFrom').value, to = document.getElementById('hkpTo').value;
+    const vehId = document.getElementById('hkpVeh').value;
+    const cici = document.getElementById('hkpCici').checked;
+    if (from && to && from > to) return { error: 'Başlangıç tarihi bitiş tarihinden büyük olamaz.' };
+    const all = (data.trips || []).filter(t => (!from || (t.date && t.date >= from)) && (!to || (t.date && t.date <= to)) &&
+      (!vehId || t.vehicleId === vehId) && (!cici || fkNormName(t.desc).includes('cici')));
+    const withNo = all.filter(t => normNo(t.irsaliyeNo));
+    const noNo = all.length - withNo.length;
+    const cnt = new Map();
+    withNo.forEach(t => { const k = normNo(t.irsaliyeNo); cnt.set(k, (cnt.get(k) || 0) + 1); });
+    const rows = withNo.map(t => ({ date: t.date || '', no: String(t.irsaliyeNo).trim(), driver: drvName(t.driverId), plate: vehName(t.vehicleId), desc: t.desc || '',
+      price: Number(t.price) || 0, dup: cnt.get(normNo(t.irsaliyeNo)) > 1 }))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no, 'tr', { numeric: true }));
+    const byPlate = new Map();
+    rows.forEach(r => { const k = r.plate || '(araçsız)'; if (!byPlate.has(k)) byPlate.set(k, { plate: k, n: 0, total: 0 }); const a = byPlate.get(k); a.n++; a.total += r.price; });
+    const plates = Array.from(byPlate.values()).sort((a, b) => a.plate.localeCompare(b.plate, 'tr'));
+    return { from, to, rows, noNo, plates, uniq: cnt.size, dupNos: Array.from(cnt.entries()).filter(([, c]) => c > 1).length, total: rows.reduce((s, r) => s + r.price, 0) };
+  }
+
+  function titleOf(r) {
+    return 'Programda işlenen irsaliyeler' + ((r.from || r.to) ? ' — ' + (r.from ? fmtDate(r.from) : 'başlangıç') + ' / ' + (r.to ? fmtDate(r.to) : 'bugün') : '');
+  }
+
+  function run() {
+    const msg = document.getElementById('hkpMsg');
+    const r = build();
+    if (r.error) { msg.style.color = '#C43D33'; msg.textContent = r.error; return; }
+    last = r;
+    msg.style.color = '#5B6B82';
+    msg.textContent = r.rows.length ? '' : 'Seçilen tarih aralığında irsaliye no\'su işlenmiş sefer bulunamadı.';
+    if (r.noNo) msg.textContent += (msg.textContent ? ' ' : '') + r.noNo + ' sefer irsaliye no\'su girilmemiş olduğu için rapora alınmadı.';
+    const card = (label, val, bad) => '<div class="card"><p class="label">' + label + '</p><p class="value" style="' + (bad && val > 0 ? 'color:#C43D33;' : '') + '">' + val + '</p></div>';
+    document.getElementById('hkpSummary').innerHTML = card('İşlenen sefer', r.rows.length) + card('Benzersiz irsaliye no', r.uniq) + card('Mükerrer no', r.dupNos, true) + card('Toplam şoför hakedişi', fmt(r.total));
+    const th = h => '<th style="text-align:left; padding:6px 8px; border-bottom:2px solid #D7DCE5; color:#3A4657;">' + h + '</th>';
+    const td = (c, st) => '<td style="padding:6px 8px; border-bottom:1px solid #E7EAF0;' + (st || '') + '">' + c + '</td>';
+    const plateTbl = r.plates.length ? '<p style="font-weight:600; font-size:13px; margin:12px 0 4px;">Araç bazında özet</p><div style="overflow-x:auto;"><table style="border-collapse:collapse; font-size:12.5px;"><thead><tr>' + ['Plaka', 'Sefer', 'Hakediş'].map(th).join('') + '</tr></thead><tbody>' +
+      r.plates.map(a => '<tr>' + td(e(a.plate)) + td(a.n) + td(num(a.total), 'text-align:right;') + '</tr>').join('') + '</tbody></table></div>' : '';
+    const listTbl = r.rows.length ? '<p style="font-weight:600; font-size:13px; margin:12px 0 4px;">İrsaliye listesi</p><div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:12.5px;"><thead><tr>' +
+      ['#', 'Tarih', 'İrsaliye no', 'Şoför', 'Plaka', 'Sefer / Açıklama', 'Hakediş'].map(th).join('') + '</tr></thead><tbody>' +
+      r.rows.map((x, i) => '<tr>' + td(i + 1) + td(x.date ? fmtDate(x.date) : '—') + td('<b' + (x.dup ? ' style="color:#C43D33;" title="Mükerrer"' : '') + '>' + e(x.no) + '</b>' + (x.dup ? ' ⚠' : '')) + td(e(x.driver)) + td(e(x.plate) || '—') + td(e(x.desc) || '—') + td(num(x.price), 'text-align:right;') + '</tr>').join('') + '</tbody></table></div>' : '';
+    document.getElementById('hkpResult').innerHTML = plateTbl + listTbl;
+    document.getElementById('hkpXls').style.display = r.rows.length ? 'inline-block' : 'none';
+    document.getElementById('hkpPrint').style.display = r.rows.length ? 'inline-block' : 'none';
+  }
+
+  document.getElementById('hkpRun').addEventListener('click', run);
+  document.getElementById('hkpClear').addEventListener('click', () => { document.getElementById('hkpFrom').value = ''; document.getElementById('hkpTo').value = ''; if (last) run(); });
+  ['hkpFrom', 'hkpTo', 'hkpVeh', 'hkpCici'].forEach(id => document.getElementById(id).addEventListener('change', () => { if (last) run(); }));
+  document.querySelector('.navBtn[data-view="hakedis"]').addEventListener('click', fillVehicles);
+  try { fillVehicles(); } catch (_) {}
+
+  document.getElementById('hkpXls').addEventListener('click', () => {
+    if (!last) return;
+    if (typeof XLSX === 'undefined') { alert('Excel kütüphanesi yüklenemedi (internet bağlantısını kontrol edin).'); return; }
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['#', 'Tarih', 'İrsaliye no', 'Şoför', 'Plaka', 'Sefer / Açıklama', 'Hakediş (TL)', 'Mükerrer']].concat(
+      last.rows.map((x, i) => [i + 1, x.date ? fmtDate(x.date) : '', x.no, x.driver, x.plate, x.desc, x.price, x.dup ? 'EVET' : '']))), 'İrsaliyeler');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Plaka', 'Sefer', 'Hakediş (TL)']].concat(last.plates.map(a => [a.plate, a.n, a.total])).concat([['TOPLAM', last.rows.length, last.total]])), 'Araç özeti');
+    XLSX.writeFile(wb, 'programda-islenen-irsaliyeler-' + (last.from || 'basi') + '_' + (last.to || todayStr()) + '.xlsx');
+  });
+
+  document.getElementById('hkpPrint').addEventListener('click', () => {
+    if (!last) return;
+    const title = titleOf(last);
+    const body = last.rows.map((x, i) => '<tr><td>' + (i + 1) + '</td><td>' + (x.date ? fmtDate(x.date) : '') + '</td><td' + (x.dup ? ' class="dup"' : '') + '>' + e(x.no) + (x.dup ? ' ⚠' : '') + '</td><td class="l">' + e(x.driver) + '</td><td>' + e(x.plate) + '</td><td class="l">' + e(x.desc) + '</td><td class="r">' + num(x.price) + '</td></tr>').join('');
+    const w = window.open('', '_blank');
+    w.document.write('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>' + e(title) + '</title><style>' +
+      'body{font-family:Arial,Helvetica,sans-serif;padding:14px;color:#1B2028;} h1{font-size:13px;margin:0 0 4px;} p{font-size:11px;margin:0 0 10px;color:#444;}' +
+      'table{border-collapse:collapse;width:100%;} th,td{border:1px solid #999;padding:4px 7px;font-size:10.5px;text-align:center;} td.l{text-align:left;} td.r,th.r{text-align:right;} td.dup{color:#C0392B;font-weight:700;}' +
+      'tfoot td{font-weight:700;background:#F2F2F2;} thead{display:table-header-group;} tr{page-break-inside:avoid;} @page{size:A4 landscape;margin:10mm;}' +
+      '</style></head><body><h1>' + e(title) + '</h1><p>' + last.rows.length + ' sefer · ' + last.uniq + ' benzersiz irsaliye no' + (last.dupNos ? ' · ' + last.dupNos + ' mükerrer no' : '') + '</p>' +
+      '<table><thead><tr><th>#</th><th>Tarih</th><th>İrsaliye no</th><th>Şoför</th><th>Plaka</th><th>Sefer / Açıklama</th><th class="r">Hakediş</th></tr></thead><tbody>' + body + '</tbody>' +
+      '<tfoot><tr><td colspan="6" class="r">TOPLAM</td><td class="r">' + num(last.total) + '</td></tr></tfoot></table>' +
+      '<script>window.onload=function(){window.print();};<\/script></body></html>');
+    w.document.close();
   });
 })();
 </script>
