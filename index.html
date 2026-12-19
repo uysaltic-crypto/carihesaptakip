@@ -9970,9 +9970,21 @@ let irsAiBusy = false;
 async function irsAiOkuIsle() {
   if (irsAiBusy) return;
   const stat = document.getElementById('irsAiStat'), btn = document.getElementById('irsAiBtn');
-  if (typeof window.planCfg !== 'function') { alert('Yapay zeka bağlantısı hazır değil. Sayfayı yenileyin.'); return; }
-  let c = window.planCfg();
-  if (!c || !c.url || !c.key) { c = window.planAyarla(); if (!c) return; }
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
+  if (!c || !c.url || !c.key) {
+    const url = prompt('Yapay zeka okuma adresi (Firebase aiBelge fonksiyonunun URL\'si, örn. https://europe-west1-PROJE.cloudfunctions.net/aiBelge):', (c && c.url) || ''); if (!url) return;
+    const key = prompt('AI_BELGE_KEY (fonksiyona tanımladığınız anahtar):', (c && c.key) || ''); if (!key) return;
+    c = { url: url.trim(), key: key.trim() };
+    try { localStorage.setItem('irs-ai-v1', JSON.stringify(c)); } catch (e) {}
+  }
+  const aiCagri = async (govde) => {
+    const r = await fetch(c.url + (c.url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(govde) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { if (r.status === 401) { try { localStorage.removeItem('irs-ai-v1'); } catch (e) {} } throw new Error(j.error || ('Sunucu ' + r.status)); }
+    return j;
+  };
+  const kucult = file => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.85).split(',')[1]); }; img.onerror = () => rej(new Error('Resim açılamadı')); img.src = u; });
   const all = await irsReloadIdx();
   const pending = all.filter(r => !r.irsNo).sort((a, b) => a.sharedAt - b.sharedAt);
   const imgs = pending.filter(r => !irsIsPdf(r));
@@ -9986,18 +9998,8 @@ async function irsAiOkuIsle() {
       const r = imgs[i];
       stat.textContent = '🤖 Okunuyor ' + (i + 1) + '/' + imgs.length + '...';
       try {
-        const b64 = await window.planResimKucult(r.blob);
-        let j = null, son = null;
-        for (let d = 0; d < 3 && !j; d++) {
-          try { j = await window.planAiPost(c, '/api/ai/belge', { resim: b64, tip: 'image/jpeg' }); }
-          catch (e) {
-            son = e;
-            if (!/Failed to fetch|NetworkError|Load failed/i.test(String(e && e.message))) throw e;
-            stat.textContent = '🤖 Sunucu uyanıyor, tekrar deneniyor (' + (d + 2) + '/3)...';
-            await new Promise(res => setTimeout(res, 12000));
-          }
-        }
-        if (!j) throw new Error('Planlama sunucusuna ulaşılamadı (' + c.url + '). Sunucu kapalı/uyuyor olabilir ya da adres/anahtar yanlış; ayarı değiştirmek için Planlama senkron düğmesinde İptal\'e basın.');
+        const b64 = await kucult(r.blob);
+        const j = await aiCagri({ resim: b64, tip: 'image/jpeg' });
         const b = (j && j.belge) || {};
         const no = String(b.numara || '').trim();
         r.aiNo = no; r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
