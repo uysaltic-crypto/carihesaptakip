@@ -11063,9 +11063,10 @@ document.getElementById('remList').addEventListener('click', e => {
       dayGet(vn, t.date, vn).prog.push(t);
     });
     const dayRows = Array.from(dayMap.values()).map(x => ({ plaka: x.plaka, date: x.date, ex: x.exNos.size, pr: x.prog.length, exNos: Array.from(x.exNos), prNos: x.prog.map(t => t.irsaliyeNo || '(no yok)') }))
+      .map(x => { const pn = new Set(x.prNos.map(n => normNo(n))), en = new Set(x.exNos.map(n => normNo(n))); x.exOnly = x.exNos.filter(n => !pn.has(normNo(n))); x.prOnly = x.prNos.filter(n => !en.has(normNo(n))); return x; })
       .sort((a, b) => a.date.localeCompare(b.date) || a.plaka.localeCompare(b.plaka, 'tr'));
     const dayPlate = new Map();
-    dayRows.forEach(x => { const k = normPl(x.plaka); if (!dayPlate.has(k)) dayPlate.set(k, { plaka: x.plaka, ex: 0, pr: 0, days: 0, diffDays: 0 }); const a = dayPlate.get(k); a.ex += x.ex; a.pr += x.pr; a.days++; if (x.ex !== x.pr) a.diffDays++; });
+    dayRows.forEach(x => { const k = normPl(x.plaka); if (!dayPlate.has(k)) dayPlate.set(k, { plaka: x.plaka, ex: 0, pr: 0, days: 0, diffDays: 0, exOnly: [], prOnly: [] }); const a = dayPlate.get(k); a.ex += x.ex; a.pr += x.pr; a.days++; if (x.ex !== x.pr) a.diffDays++; const dm = fmtDate(x.date).slice(0, 5); x.exOnly.forEach(n => a.exOnly.push(n + ' (' + dm + ')')); x.prOnly.forEach(n => a.prOnly.push(n + ' (' + dm + ')')); });
     const plateRows = Array.from(dayPlate.values()).sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr'));
     hkLast = { dayRows, plateRows, tripsByNo, exNoForTrip, progNoForRow, exDateForTrip, progDateForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
     render();
@@ -11111,27 +11112,29 @@ document.getElementById('remList').addEventListener('click', e => {
       '<div class="hkKeep">' + sec('Araç / gün bazında sefer sayısı', "Excel'deki (benzersiz irsaliye no) ve programdaki sefer adedi, plaka ve gün bazında. Farklı olan günler kırmızı gösterilir.",
         '<label style="font-size:12px;"><input type="checkbox" id="hkDayOnlyDiff" ' + (window._hkDayOnlyDiff === false ? '' : 'checked') + '> Sadece farklı olan günleri göster</label>' +
         '<p style="font-weight:600; font-size:13px; margin:10px 0 4px;">Araç toplamı (seçilen aralık)</p>' +
-        table(['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program − Excel)', 'Gün sayısı', 'Farklı gün', 'Yanlış plaka eşleştir'], h.plateRows.map(a => {
+        table(['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program − Excel)', 'Gün sayısı', 'Farklı gün', "Excel'de var, programda yok", "Programda var, Excel'de yok", 'Yanlış plaka eşleştir'], h.plateRows.map(a => {
+          const redNosP = arr => arr.length ? '<b style="color:#C43D33;font-size:12px">' + e(arr.join(', ')) + '</b>' : '<span style="opacity:.5">—</span>';
           const k = normPl(a.plaka); const alN = Object.entries(al).filter(([x, v]) => normPl(v) === k);
-          const label = e(a.plaka) + alN.map(([x]) => ' <span style="font-size:11px;color:#2F6FE0">(Excel\'de yanlış: ' + e(x) + ' <button class="hkAliasDel" data-k="' + e(x) + '">geri al</button>)</span>').join('');
+          const label = e(a.plaka) + alN.map(([x]) => ' <span style="font-size:11px;color:#2F6FE0">(Excel\'de yanlış: ' + e(x) + ' <button class="hkAliasDel" data-k="' + e(x) + '" style="font-size:11px;padding:1px 6px;">geri al</button>)</span>').join('');
           let act = '';
-          if (!progPl.has(k)) { const sg = plSuggest(a.plaka, data.vehicles || []); act = '<select class="hkAliasSel">' + vopts(sg.length ? sg[0].name : '') + '</select> <button class="hkAliasBtn" data-k="' + e(k) + '">Eşleştir</button>'; }
-          return [label, a.ex, a.pr, '<b style="color:' + (a.pr === a.ex ? '#1D8A5B' : '#C43D33') + '">' + (a.pr - a.ex > 0 ? '+' : '') + (a.pr - a.ex) + '</b>', a.days, a.diffDays, act];
+          if (!progPl.has(k)) { const sg = plSuggest(a.plaka, data.vehicles || []); act = '<select class="hkAliasSel">' + vopts(sg.length ? sg[0].name : '') + '</select> <button class="hkAliasBtn" data-k="' + e(k) + '" style="font-size:11px;padding:2px 8px;">Eşleştir</button>'; }
+          return [label, a.ex, a.pr, '<b style="color:' + (a.pr === a.ex ? '#1D8A5B' : '#C43D33') + '">' + (a.pr - a.ex > 0 ? '+' : '') + (a.pr - a.ex) + '</b>', a.days, a.diffDays, redNosP(a.exOnly), redNosP(a.prOnly), act];
         })) +
         '<p style="font-weight:600; font-size:13px; margin:12px 0 4px;">Gün gün</p>' +
         '<div style="margin:0 0 8px;font-size:12px;">Gruplama: <select id="hkDayGroup"><option value="date"' + (window._hkDayGroup === 'plate' ? '' : ' selected') + '>Tarihe göre (düz liste)</option><option value="plate"' + (window._hkDayGroup === 'plate' ? ' selected' : '') + '>Plakaya göre grupla</option></select> ' +
         'Plaka: <select id="hkDayPlate"><option value="">Tümü</option>' + h.plateRows.map(a => '<option value="' + e(a.plaka) + '"' + (window._hkDayPlate === a.plaka ? ' selected' : '') + '>' + e(a.plaka) + '</option>').join('') + '</select></div>' +
         (() => {
+          const redNos = a => a.length ? '<b style="color:#C43D33">' + e(a.join(', ')) + '</b>' : '<span style="opacity:.5">—</span>';
           const diffC = x => '<b style="color:' + (x.pr === x.ex ? '#1D8A5B' : '#C43D33') + '">' + (x.pr - x.ex > 0 ? '+' : '') + (x.pr - x.ex) + '</b>';
           const rows = h.dayRows.filter(x => (window._hkDayOnlyDiff === false || x.ex !== x.pr) && (!window._hkDayPlate || x.plaka === window._hkDayPlate));
           if (window._hkDayGroup !== 'plate')
-            return table(['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel no'lar", "Programdaki no'lar"], rows.map(x => [fd(x.date), e(x.plaka), x.ex, x.pr, diffC(x), e(x.exNos.join(', ')) || '—', e(x.prNos.join(', ')) || '—']));
+            return table(['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok"], rows.map(x => [fd(x.date), e(x.plaka), x.ex, x.pr, diffC(x), redNos(x.exOnly), redNos(x.prOnly)]));
           const g = new Map(); rows.forEach(x => { if (!g.has(x.plaka)) g.set(x.plaka, []); g.get(x.plaka).push(x); });
           if (!g.size) return '<p style="font-size:12px;opacity:.7">Gösterilecek kayıt yok.</p>';
           return Array.from(g.entries()).sort((a, b) => a[0].localeCompare(b[0], 'tr')).map(([pl, arr]) => {
             const ex = arr.reduce((t, x) => t + x.ex, 0), pr = arr.reduce((t, x) => t + x.pr, 0);
             return '<details open style="margin:6px 0;"><summary style="cursor:pointer;font-weight:600;font-size:13px;">' + e(pl) + ' — Excel ' + ex + ' / Program ' + pr + ' (fark ' + (pr - ex > 0 ? '+' : '') + (pr - ex) + ', ' + arr.length + ' gün)</summary>' +
-              table(['Tarih', 'Excel', 'Program', 'Fark', "Excel no'lar", "Programdaki no'lar"], arr.map(x => [fd(x.date), x.ex, x.pr, diffC(x), e(x.exNos.join(', ')) || '—', e(x.prNos.join(', ')) || '—'])) + '</details>';
+              table(['Tarih', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok"], arr.map(x => [fd(x.date), x.ex, x.pr, diffC(x), redNos(x.exOnly), redNos(x.prOnly)])) + '</details>';
           }).join('');
         })()) +
       '</div>' + sec("Excel'de mükerrer no", 'Aynı plaka ve aynı firma için birden fazla satırda geçen irsaliye no (aynı no farklı firmalara yazılmışsa mükerrer sayılmaz).',
@@ -11237,10 +11240,10 @@ document.getElementById('remList').addEventListener('click', e => {
     const plSel = window._hkDayPlate || '';
     const onlyDiff = window._hkDayOnlyDiff !== false;
     const pr = h.plateRows.filter(a => !plSel || a.plaka === plSel);
-    add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün']].concat(pr.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays])));
+    add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün', "Excel'de var, programda yok", "Programda var, Excel'de yok"]].concat(pr.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays, a.exOnly.join(', '), a.prOnly.join(', ')])));
     let dr = h.dayRows.filter(x => (!onlyDiff || x.ex !== x.pr) && (!plSel || x.plaka === plSel));
     if (window._hkDayGroup === 'plate') dr = dr.slice().sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr') || a.date.localeCompare(b.date));
-    add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel no'lar", "Programdaki no'lar"]].concat(dr.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exNos.join(', '), x.prNos.join(', ')])));
+    add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok", "Excel no'lar", "Programdaki no'lar"]].concat(dr.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exOnly.join(', '), x.prOnly.join(', '), x.exNos.join(', '), x.prNos.join(', ')])));
     XLSX.writeFile(wb, 'hakedis-gun-bazli-sefer-' + todayStr() + '.xlsx');
   });
   document.getElementById('hkExportBtn').addEventListener('click', () => {
@@ -11249,8 +11252,8 @@ document.getElementById('remList').addEventListener('click', e => {
     const add = (name, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
     add('Excelde var programda yok', [['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Programdaki tarih', 'Açıklama', 'Plaka', 'Excel tarihi', 'Firma', 'Kaynak']].concat(h.missingInApp.map(r => [r.noRaw, h.progNoForRow.get(r) || '', h.progDateForRow.get(r) || '', r.aciklama || '', r.plaka, fd(r.tarih), r.firma, r.kaynak])));
     add('Programda var Excelde yok', [['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Excel tarihi', 'Programdaki tarih', 'Şoför', 'Açıklama', 'Plaka']].concat(h.missingInExcel.map(t => [t.irsaliyeNo, h.exNoForTrip.get(t.id) || '', h.exDateForTrip.get(t.id) || '', fd(t.date), driverVehicleLabelPlain(t), t.desc || '', h.vehName(t.vehicleId) || ''])));
-    add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün']].concat(h.plateRows.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays])));
-    add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel no'lar", "Programdaki no'lar"]].concat(h.dayRows.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exNos.join(', '), x.prNos.join(', ')])));
+    add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün', "Excel'de var, programda yok", "Programda var, Excel'de yok"]].concat(h.plateRows.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays, a.exOnly.join(', '), a.prOnly.join(', ')])));
+    add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok", "Excel no'lar", "Programdaki no'lar"]].concat(h.dayRows.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exOnly.join(', '), x.prOnly.join(', '), x.exNos.join(', '), x.prNos.join(', ')])));
     add('Excelde mükerrer', [['İrsaliye no', 'Plaka', 'Satırlar']].concat(h.dupExcel.map(l => [l[0].noRaw, l[0].plaka, l.map(r => r.kaynak).join(' | ')])));
     XLSX.writeFile(wb, 'hakedis-irsaliye-karsilastirma-' + todayStr() + '.xlsx');
   });
