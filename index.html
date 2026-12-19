@@ -11075,10 +11075,10 @@ document.getElementById('remList').addEventListener('click', e => {
       dayGet(vn, t.date, vn).prog.push(t);
     });
     const dayRows = Array.from(dayMap.values()).map(x => ({ plaka: x.plaka, date: x.date, ex: x.exNos.size, pr: x.prog.length, exNos: Array.from(x.exNos), prNos: x.prog.map(t => t.irsaliyeNo || '(no yok)') }))
-      .map(x => { const pn = new Set(x.prNos.map(n => normNo(n))), en = new Set(x.exNos.map(n => normNo(n))); x.exOnly = x.exNos.filter(n => !pn.has(normNo(n))); x.prOnly = x.prNos.filter(n => !en.has(normNo(n))); return x; })
+      .map(x => { const pn = new Set(x.prNos.map(n => normNo(n))), en = new Set(x.exNos.map(n => normNo(n))); x.exOnly = x.exNos.filter(n => !pn.has(normNo(n)) && !tripsByNo.has(normNo(n))); x.prOnly = x.prNos.filter(n => !en.has(normNo(n)) && !exByNo.has(normNo(n))); x.diff = x.exOnly.length > 0 || x.prOnly.length > 0; return x; })
       .sort((a, b) => a.date.localeCompare(b.date) || a.plaka.localeCompare(b.plaka, 'tr'));
     const dayPlate = new Map();
-    dayRows.forEach(x => { const k = normPl(x.plaka); if (!dayPlate.has(k)) dayPlate.set(k, { plaka: x.plaka, ex: 0, pr: 0, days: 0, diffDays: 0, exOnly: [], prOnly: [] }); const a = dayPlate.get(k); a.ex += x.ex; a.pr += x.pr; a.days++; if (x.ex !== x.pr) a.diffDays++; const dm = fmtDate(x.date).slice(0, 5); x.exOnly.forEach(n => a.exOnly.push(n + ' (' + dm + ')')); x.prOnly.forEach(n => a.prOnly.push(n + ' (' + dm + ')')); });
+    dayRows.forEach(x => { const k = normPl(x.plaka); if (!dayPlate.has(k)) dayPlate.set(k, { plaka: x.plaka, ex: 0, pr: 0, days: 0, diffDays: 0, exOnly: [], prOnly: [] }); const a = dayPlate.get(k); a.ex += x.ex; a.pr += x.pr; a.days++; if (x.diff) a.diffDays++; const dm = fmtDate(x.date).slice(0, 5); x.exOnly.forEach(n => a.exOnly.push(n + ' (' + dm + ')')); x.prOnly.forEach(n => a.prOnly.push(n + ' (' + dm + ')')); });
     const plateRows = Array.from(dayPlate.values()).sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr'));
     hkLast = { exCount: exRows.length, dFrom, dTo, dayRows, plateRows, tripsByNo, exNoForTrip, progNoForRow, exDateForTrip, progDateForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
     render();
@@ -11138,7 +11138,7 @@ document.getElementById('remList').addEventListener('click', e => {
         (() => {
           const redNos = a => a.length ? '<b style="color:#C43D33">' + e(a.join(', ')) + '</b>' : '<span style="opacity:.5">—</span>';
           const diffC = x => '<b style="color:' + (x.pr === x.ex ? '#1D8A5B' : '#C43D33') + '">' + (x.pr - x.ex > 0 ? '+' : '') + (x.pr - x.ex) + '</b>';
-          const rows = h.dayRows.filter(x => (window._hkDayOnlyDiff === false || x.ex !== x.pr) && (!window._hkDayPlate || x.plaka === window._hkDayPlate));
+          const rows = h.dayRows.filter(x => (window._hkDayOnlyDiff === false || x.diff) && (!window._hkDayPlate || x.plaka === window._hkDayPlate));
           if (window._hkDayGroup !== 'plate')
             return table(['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok"], rows.map(x => [fd(x.date), e(x.plaka), x.ex, x.pr, diffC(x), redNos(x.exOnly), redNos(x.prOnly)]));
           const g = new Map(); rows.forEach(x => { if (!g.has(x.plaka)) g.set(x.plaka, []); g.get(x.plaka).push(x); });
@@ -11255,7 +11255,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const onlyDiff = window._hkDayOnlyDiff !== false;
     const pr = h.plateRows.filter(a => !plSel || a.plaka === plSel);
     add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün', "Excel'de var, programda yok", "Programda var, Excel'de yok"]].concat(pr.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays, a.exOnly.join(', '), a.prOnly.join(', ')])));
-    let dr = h.dayRows.filter(x => (!onlyDiff || x.ex !== x.pr) && (!plSel || x.plaka === plSel));
+    let dr = h.dayRows.filter(x => (!onlyDiff || x.diff) && (!plSel || x.plaka === plSel));
     if (window._hkDayGroup === 'plate') dr = dr.slice().sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr') || a.date.localeCompare(b.date));
     add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok", "Excel no'lar", "Programdaki no'lar"]].concat(dr.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exOnly.join(', '), x.prOnly.join(', '), x.exNos.join(', '), x.prNos.join(', ')])));
     XLSX.writeFile(wb, 'hakedis-gun-bazli-sefer-' + todayStr() + '.xlsx');
