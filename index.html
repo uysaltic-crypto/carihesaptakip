@@ -393,6 +393,7 @@
       <button class="navBtn" data-view="hareketkontrol">Hareket Kontrolü<span class="badge" id="hkBadge" style="display:none;"></span></button>
       <button class="navBtn" data-view="hatirlaticilar">Hatırlatıcılar<span class="badge" id="remBadge" style="display:none;"></span></button>
       <button class="navBtn" data-view="irsaliyekontrol">İrsaliye Kontrolü<span class="badge" id="irsKontrolBadge" style="display:none;"></span></button>
+      <button class="navBtn" data-view="hakedis">Hakediş Karşılaştırma</button>
       <button class="navBtn" data-view="kasa">Kasa</button>
       <button class="navBtn" data-view="cek">Çekler</button>
     </div>
@@ -724,14 +725,14 @@
     <div class="list-wrap" id="irsList"></div>
   </div>
 
-  <div id="irsaliyeKontrolView" style="display:none;">
-    <p style="font-size:13px; color:#5B6B82; margin:0 0 14px;">Bu ekrandaki mükerrer/atlanan/eksik no taraması SADECE "İrsaliye Takip" ekranında başlangıç-bitiş no'su girilmiş koçanların aralığında yapılır; koçanı kayıtlı olmayan numaralar taranmaz. <b>"Teslim alındı"</b> olarak işaretlenen koçanlar kapanmış sayılır ve <b>atlanan/eksik no taramasına dahil edilmez</b> (mükerrer kontrolü bu koçanlar için de geçerlidir). Bir koçan aralığındaki bir numara, herhangi bir seferde (hangi şoföre veya araca işlenmiş olursa olsun) kullanılmışsa "işlenmiş" kabul edilir. Hiç işlenmiş numarası olmayan koçanlar bu taramaya hiç dahil edilmez. İşlenmiş numaraları olan bir koçanda, kullanılan en küçük ve en büyük no arasında kalıp işlenmemiş no'lar <b>"atlanan"</b>, bu aralığın dışında (başında veya sonunda) kalıp henüz işlenmemiş no'lar ise <b>"eksik"</b> olarak ayrı ayrı gösterilir. "Sefer Ekle" bölümüne yeni bir no girilirken, aynı araca daha önce işlenmiş aynı numara girilirse program uyarır ve kaydetmeyi engeller.</p>
-
+  <div id="hakedisView" style="display:none;">
+    <p style="font-weight:600; font-size:18px; margin:0 0 12px;">Hakediş Karşılaştırma</p>
     <div id="hkCompareBox" style="background:#fff; border:1px solid #D7DCE5; border-radius:13px; padding:14px 16px; margin:0 0 18px;">
       <p style="font-weight:600; font-size:15px; margin:0 0 4px;">Hakediş Excel'i ile karşılaştır</p>
       <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">Hakediş Excel'indeki <b>"Taşıma İrsaliye Belge No"</b> sütunu ile şoförlere işlenen irsaliye no'ları karşılaştırılır. Eşleştirme sadece irsaliye no ile yapılır (plaka dikkate alınmaz); "İstanbul tek / İstanbul çift" satırları atlanır. Her dosyanın <b>son sayfası</b> okunur. Dosya tarayıcıda okunur, hiçbir yere gönderilmez.</p>
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
         <input type="file" id="hkFile" accept=".xlsx,.xls,.csv" multiple />
+        <label style="font-size:12px; color:#3A4657;">Tarih aralığı: <input type="date" id="hkDateFrom" /> – <input type="date" id="hkDateTo" /> <button class="btn" type="button" id="hkDateClear">Temizle</button></label>
         <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in ayındaki seferleri karşılaştır (ay bazlı)</label>
         <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkCiciOnly" checked /> Programda sadece sefer adında "CİCİ" geçenleri karşılaştır</label>
         <button class="btn" id="hkExportBtn" style="display:none;">Sonucu Excel'e aktar</button>
@@ -741,6 +742,11 @@
       <div class="summary" id="hkSummary" style="margin-top:10px;"></div>
       <div id="hkResult"></div>
     </div>
+  </div>
+
+  <div id="irsaliyeKontrolView" style="display:none;">
+    <p style="font-size:13px; color:#5B6B82; margin:0 0 14px;">Bu ekrandaki mükerrer/atlanan/eksik no taraması SADECE "İrsaliye Takip" ekranında başlangıç-bitiş no'su girilmiş koçanların aralığında yapılır; koçanı kayıtlı olmayan numaralar taranmaz. <b>"Teslim alındı"</b> olarak işaretlenen koçanlar kapanmış sayılır ve <b>atlanan/eksik no taramasına dahil edilmez</b> (mükerrer kontrolü bu koçanlar için de geçerlidir). Bir koçan aralığındaki bir numara, herhangi bir seferde (hangi şoföre veya araca işlenmiş olursa olsun) kullanılmışsa "işlenmiş" kabul edilir. Hiç işlenmiş numarası olmayan koçanlar bu taramaya hiç dahil edilmez. İşlenmiş numaraları olan bir koçanda, kullanılan en küçük ve en büyük no arasında kalıp işlenmemiş no'lar <b>"atlanan"</b>, bu aralığın dışında (başında veya sonunda) kalıp henüz işlenmemiş no'lar ise <b>"eksik"</b> olarak ayrı ayrı gösterilir. "Sefer Ekle" bölümüne yeni bir no girilirken, aynı araca daha önce işlenmiş aynı numara girilirse program uyarır ve kaydetmeyi engeller.</p>
+
 
     <div class="summary" id="irsKontrolSummaryCards"></div>
 
@@ -2235,6 +2241,7 @@ document.querySelectorAll('.navBtn').forEach(b => {
     document.getElementById('sefertanimlariView').style.display = activeView === 'sefertanimlari' ? 'block' : 'none';
     document.getElementById('irsaliyeView').style.display = activeView === 'irsaliye' ? 'block' : 'none';
     document.getElementById('irsaliyeKontrolView').style.display = activeView === 'irsaliyekontrol' ? 'block' : 'none';
+    document.getElementById('hakedisView').style.display = activeView === 'hakedis' ? 'block' : 'none';
     document.getElementById('fiyatkontrolView').style.display = activeView === 'fiyatkontrol' ? 'block' : 'none';
     document.getElementById('hareketkontrolView').style.display = activeView === 'hareketkontrol' ? 'block' : 'none';
     document.getElementById('vergitakibiView').style.display = activeView === 'vergitakibi' ? 'block' : 'none';
@@ -11003,22 +11010,26 @@ document.getElementById('remList').addEventListener('click', e => {
 
   function compare() {
     { const al = plAliasLoad(); hkExcelRows.forEach(r => { if (r.plakaOrj === undefined) r.plakaOrj = r.plaka; const m = al[normPl(r.plakaOrj)]; r.plaka = m || r.plakaOrj; }); }
-    const rangeOnly = document.getElementById('hkRangeOnly').checked;
-    const dates = hkExcelRows.map(r => r.tarih).filter(Boolean).sort();
+    const dFrom = (document.getElementById('hkDateFrom') || {}).value || '', dTo = (document.getElementById('hkDateTo') || {}).value || '';
+    const manualRange = !!(dFrom || dTo);
+    const inRng = d => !manualRange || (!!d && (!dFrom || d >= dFrom) && (!dTo || d <= dTo));
+    const exRows = hkExcelRows.filter(r => !manualRange || inRng(r.tarih || r.tarih2));
+    const rangeOnly = !manualRange && document.getElementById('hkRangeOnly').checked;
+    const dates = exRows.map(r => r.tarih).filter(Boolean).sort();
     const minD = dates[0] || '', maxD = dates[dates.length - 1] || '';
     const months = new Set(dates.map(d => d.slice(0, 7)));
     const vehName = id => { const v = data.vehicles.find(x => x.id === id); return v ? v.name : ''; };
     const ciciOnly = document.getElementById('hkCiciOnly').checked;
-    const trips = (data.trips || []).filter(t => normNo(t.irsaliyeNo) && (!ciciOnly || fkNormName(t.desc).includes('cici')));
+    const trips = (data.trips || []).filter(t => inRng(t.date) && normNo(t.irsaliyeNo) && (!ciciOnly || fkNormName(t.desc).includes('cici')));
     const tripsByNo = new Map();
     trips.forEach(t => { const k = normNo(t.irsaliyeNo); if (!tripsByNo.has(k)) tripsByNo.set(k, []); tripsByNo.get(k).push(t); });
     const exByNo = new Map();
-    hkExcelRows.forEach(r => { if (!exByNo.has(r.no)) exByNo.set(r.no, []); exByNo.get(r.no).push(r); });
+    exRows.forEach(r => { if (!exByNo.has(r.no)) exByNo.set(r.no, []); exByNo.get(r.no).push(r); });
 
     const missingInApp = [], plateDiff = [], dateDiff = [], ok = [], dupExcel = [];
     const matchedTripIds = new Set();
     const manual = data.hkManual || {};
-    hkExcelRows.forEach(r => {
+    exRows.forEach(r => {
       let cands = tripsByNo.get(r.no) || [];
       let isManual = false;
       if (!cands.length && manual[r.no]) {
@@ -11054,10 +11065,11 @@ document.getElementById('remList').addEventListener('click', e => {
     // Araç + gün bazında sefer sayısı karşılaştırması (Excel ve program)
     const dayMap = new Map();
     const dayGet = (pl, d, label) => { const k = normPl(pl) + '|' + d; if (!dayMap.has(k)) dayMap.set(k, { plaka: label || pl, date: d, exNos: new Set(), prog: [] }); return dayMap.get(k); };
-    hkExcelRows.forEach(r => { const d = r.tarih || r.tarih2; if (!d || !normPl(r.plaka)) return; dayGet(r.plaka, d, r.plaka).exNos.add(r.no); });
+    exRows.forEach(r => { const d = r.tarih || r.tarih2; if (!d || !normPl(r.plaka)) return; dayGet(r.plaka, d, r.plaka).exNos.add(r.no); });
     (data.trips || []).forEach(t => {
       if (!t.date || !t.vehicleId || isIst(t)) return;
       if (ciciOnly && !fkNormName(t.desc).includes('cici')) return;
+      if (!inRng(t.date)) return;
       if (rangeOnly && minD && (t.date < minD || t.date > maxD)) return;
       const vn = vehName(t.vehicleId); if (!normPl(vn)) return;
       dayGet(vn, t.date, vn).prog.push(t);
@@ -11068,7 +11080,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const dayPlate = new Map();
     dayRows.forEach(x => { const k = normPl(x.plaka); if (!dayPlate.has(k)) dayPlate.set(k, { plaka: x.plaka, ex: 0, pr: 0, days: 0, diffDays: 0, exOnly: [], prOnly: [] }); const a = dayPlate.get(k); a.ex += x.ex; a.pr += x.pr; a.days++; if (x.ex !== x.pr) a.diffDays++; const dm = fmtDate(x.date).slice(0, 5); x.exOnly.forEach(n => a.exOnly.push(n + ' (' + dm + ')')); x.prOnly.forEach(n => a.prOnly.push(n + ' (' + dm + ')')); });
     const plateRows = Array.from(dayPlate.values()).sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr'));
-    hkLast = { dayRows, plateRows, tripsByNo, exNoForTrip, progNoForRow, exDateForTrip, progDateForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
+    hkLast = { exCount: exRows.length, dFrom, dTo, dayRows, plateRows, tripsByNo, exNoForTrip, progNoForRow, exDateForTrip, progDateForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
     render();
   }
 
@@ -11086,7 +11098,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const h = hkLast; if (!h) return;
     const card = (label, val, bad) => '<div class="card"><p class="label">' + label + '</p><p class="value" style="' + (bad && val > 0 ? 'color:#C43D33;' : '') + '">' + val + '</p></div>';
     document.getElementById('hkSummary').innerHTML =
-      card('Excel satırı', hkExcelRows.length) + card('Eşleşen', h.ok.length) +
+      card('Excel satırı', h.exCount) + card('Eşleşen', h.ok.length) +
       card("Excel'de var, programda yok", h.missingInApp.length, true) + card("Programda var, Excel'de yok", h.missingInExcel.length, true) +
       card("Excel'de mükerrer", h.dupExcel.length, true);
     const sec = (title, note, body) => '<p style="font-weight:600; font-size:14px; margin:16px 0 4px;">' + title + '</p><p style="font-size:12px; color:#5B6B82; margin:0 0 6px;">' + note + '</p>' + body;
@@ -11231,6 +11243,8 @@ document.getElementById('remList').addEventListener('click', e => {
     if (hkExcelRows.length) compare();
   });
   document.getElementById('hkRangeOnly').addEventListener('change', () => { if (hkExcelRows.length) compare(); });
+  ['hkDateFrom', 'hkDateTo'].forEach(id => document.getElementById(id).addEventListener('change', () => { if (hkExcelRows.length) compare(); }));
+  document.getElementById('hkDateClear').addEventListener('click', () => { document.getElementById('hkDateFrom').value = ''; document.getElementById('hkDateTo').value = ''; if (hkExcelRows.length) compare(); });
   document.getElementById('hkCiciOnly').addEventListener('change', () => { if (hkExcelRows.length) compare(); });
 
   document.getElementById('hkExportDayBtn').addEventListener('click', () => {
