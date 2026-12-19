@@ -364,7 +364,6 @@
     .perkm-bar-fill { transition: none; }
   }
 </style>
-<style>#hkResult .hkAliasOff{display:none !important;}#hkResult.hkDayOnly > *:not(.hkKeep){display:none !important;}</style>
 </head>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -393,7 +392,6 @@
       <button class="navBtn" data-view="hareketkontrol">Hareket Kontrolü<span class="badge" id="hkBadge" style="display:none;"></span></button>
       <button class="navBtn" data-view="hatirlaticilar">Hatırlatıcılar<span class="badge" id="remBadge" style="display:none;"></span></button>
       <button class="navBtn" data-view="irsaliyekontrol">İrsaliye Kontrolü<span class="badge" id="irsKontrolBadge" style="display:none;"></span></button>
-      <button class="navBtn" data-view="hakedis">Hakediş Karşılaştırma</button>
       <button class="navBtn" data-view="kasa">Kasa</button>
       <button class="navBtn" data-view="cek">Çekler</button>
     </div>
@@ -725,44 +723,22 @@
     <div class="list-wrap" id="irsList"></div>
   </div>
 
-  <div id="hakedisView" style="display:none;">
-    <p style="font-weight:600; font-size:18px; margin:0 0 12px;">Hakediş Karşılaştırma</p>
+  <div id="irsaliyeKontrolView" style="display:none;">
+    <p style="font-size:13px; color:#5B6B82; margin:0 0 14px;">Bu ekrandaki mükerrer/atlanan/eksik no taraması SADECE "İrsaliye Takip" ekranında başlangıç-bitiş no'su girilmiş koçanların aralığında yapılır; koçanı kayıtlı olmayan numaralar taranmaz. <b>"Teslim alındı"</b> olarak işaretlenen koçanlar kapanmış sayılır ve <b>atlanan/eksik no taramasına dahil edilmez</b> (mükerrer kontrolü bu koçanlar için de geçerlidir). Bir koçan aralığındaki bir numara, herhangi bir seferde (hangi şoföre veya araca işlenmiş olursa olsun) kullanılmışsa "işlenmiş" kabul edilir. Hiç işlenmiş numarası olmayan koçanlar bu taramaya hiç dahil edilmez. İşlenmiş numaraları olan bir koçanda, kullanılan en küçük ve en büyük no arasında kalıp işlenmemiş no'lar <b>"atlanan"</b>, bu aralığın dışında (başında veya sonunda) kalıp henüz işlenmemiş no'lar ise <b>"eksik"</b> olarak ayrı ayrı gösterilir. "Sefer Ekle" bölümüne yeni bir no girilirken, aynı araca daha önce işlenmiş aynı numara girilirse program uyarır ve kaydetmeyi engeller.</p>
+
     <div id="hkCompareBox" style="background:#fff; border:1px solid #D7DCE5; border-radius:13px; padding:14px 16px; margin:0 0 18px;">
       <p style="font-weight:600; font-size:15px; margin:0 0 4px;">Hakediş Excel'i ile karşılaştır</p>
       <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">Hakediş Excel'indeki <b>"Taşıma İrsaliye Belge No"</b> sütunu ile şoförlere işlenen irsaliye no'ları karşılaştırılır. Eşleştirme sadece irsaliye no ile yapılır (plaka dikkate alınmaz); "İstanbul tek / İstanbul çift" satırları atlanır. Her dosyanın <b>son sayfası</b> okunur. Dosya tarayıcıda okunur, hiçbir yere gönderilmez.</p>
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
         <input type="file" id="hkFile" accept=".xlsx,.xls,.csv" multiple />
-        <label style="font-size:12px; color:#3A4657;">Tarih aralığı: <input type="date" id="hkDateFrom" /> – <input type="date" id="hkDateTo" /> <button class="btn" type="button" id="hkDateClear">Temizle</button></label>
         <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in ayındaki seferleri karşılaştır (ay bazlı)</label>
         <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkCiciOnly" checked /> Programda sadece sefer adında "CİCİ" geçenleri karşılaştır</label>
         <button class="btn" id="hkExportBtn" style="display:none;">Sonucu Excel'e aktar</button>
-        <button class="btn" id="hkExportDayBtn" style="display:none;">Sadece gün bazlı raporu aktar</button>
       </div>
       <div id="hkMsg" style="font-size:12px; margin-top:8px; color:#5B6B82;"></div>
       <div class="summary" id="hkSummary" style="margin-top:10px;"></div>
       <div id="hkResult"></div>
     </div>
-
-    <div id="hkProgBox" style="background:#fff; border:1px solid #D7DCE5; border-radius:13px; padding:14px 16px; margin:0 0 18px;">
-      <p style="font-weight:600; font-size:15px; margin:0 0 4px;">Programda işlenen irsaliyeler raporu</p>
-      <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">Excel yüklemeden, seçtiğin tarih aralığında şoförlere işlenmiş tüm irsaliye no'larını listeler. Tarih boş bırakılırsa tüm kayıtlar gelir. Aynı no birden fazla seferde geçiyorsa <b style="color:#C43D33;">mükerrer</b> olarak işaretlenir.</p>
-      <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
-        <label style="font-size:12px; color:#3A4657;">Tarih aralığı: <input type="date" id="hkpFrom" /> – <input type="date" id="hkpTo" /> <button class="btn" type="button" id="hkpClear">Temizle</button></label>
-        <label style="font-size:12px; color:#3A4657;">Araç: <select id="hkpVeh"><option value="">Tümü</option></select></label>
-        <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkpCici" /> Sadece sefer adında "CİCİ" geçenler</label>
-        <button class="btn" type="button" id="hkpRun">Raporu Getir</button>
-        <button class="btn" type="button" id="hkpXls" style="display:none;">Excel'e aktar</button>
-        <button class="btn" type="button" id="hkpPrint" style="display:none;">Yazdır / PDF</button>
-      </div>
-      <div id="hkpMsg" style="font-size:12px; margin-top:8px; color:#5B6B82;"></div>
-      <div class="summary" id="hkpSummary" style="margin-top:10px;"></div>
-      <div id="hkpResult"></div>
-    </div>
-  </div>
-
-  <div id="irsaliyeKontrolView" style="display:none;">
-    <p style="font-size:13px; color:#5B6B82; margin:0 0 14px;">Bu ekrandaki mükerrer/atlanan/eksik no taraması SADECE "İrsaliye Takip" ekranında başlangıç-bitiş no'su girilmiş koçanların aralığında yapılır; koçanı kayıtlı olmayan numaralar taranmaz. <b>"Teslim alındı"</b> olarak işaretlenen koçanlar kapanmış sayılır ve <b>atlanan/eksik no taramasına dahil edilmez</b> (mükerrer kontrolü bu koçanlar için de geçerlidir). Bir koçan aralığındaki bir numara, herhangi bir seferde (hangi şoföre veya araca işlenmiş olursa olsun) kullanılmışsa "işlenmiş" kabul edilir. Hiç işlenmiş numarası olmayan koçanlar bu taramaya hiç dahil edilmez. İşlenmiş numaraları olan bir koçanda, kullanılan en küçük ve en büyük no arasında kalıp işlenmemiş no'lar <b>"atlanan"</b>, bu aralığın dışında (başında veya sonunda) kalıp henüz işlenmemiş no'lar ise <b>"eksik"</b> olarak ayrı ayrı gösterilir. "Sefer Ekle" bölümüne yeni bir no girilirken, aynı araca daha önce işlenmiş aynı numara girilirse program uyarır ve kaydetmeyi engeller.</p>
-
 
     <div class="summary" id="irsKontrolSummaryCards"></div>
 
@@ -2257,7 +2233,6 @@ document.querySelectorAll('.navBtn').forEach(b => {
     document.getElementById('sefertanimlariView').style.display = activeView === 'sefertanimlari' ? 'block' : 'none';
     document.getElementById('irsaliyeView').style.display = activeView === 'irsaliye' ? 'block' : 'none';
     document.getElementById('irsaliyeKontrolView').style.display = activeView === 'irsaliyekontrol' ? 'block' : 'none';
-    document.getElementById('hakedisView').style.display = activeView === 'hakedis' ? 'block' : 'none';
     document.getElementById('fiyatkontrolView').style.display = activeView === 'fiyatkontrol' ? 'block' : 'none';
     document.getElementById('hareketkontrolView').style.display = activeView === 'hareketkontrol' ? 'block' : 'none';
     document.getElementById('vergitakibiView').style.display = activeView === 'vergitakibi' ? 'block' : 'none';
@@ -5986,8 +5961,6 @@ function renderTrips() {
   list.querySelectorAll('.delTripBtn').forEach(btn => {
     btn.addEventListener('click', () => {
       showConfirm('Bu sefer kaydını silmek istediğinize emin misiniz?', () => {
-        const __t = data.trips.find(t => t.id === btn.dataset.id);
-        if (__t && __t.firmTxId) Object.keys(data.transactions).forEach(a => { data.transactions[a] = (data.transactions[a] || []).filter(x => x.id !== __t.firmTxId); });
         data.trips = data.trips.filter(t => t.id !== btn.dataset.id);
         save();
         renderTrips();
@@ -9819,19 +9792,45 @@ async function irsInboxAll() {
     rq.onerror = () => { db.close(); rej(rq.error); };
   });
 }
-async function irsInboxPut(rec) {
+async function irsIdbGet(id) {
+  const db = await irsInboxDb();
+  return new Promise((res, rej) => {
+    const rq = db.transaction('files').objectStore('files').get(id);
+    rq.onsuccess = () => { db.close(); res(rq.result || null); };
+    rq.onerror = () => { db.close(); rej(rq.error); };
+  });
+}
+async function irsIdbPut(rec) {
   const db = await irsInboxDb();
   return new Promise((res, rej) => {
     const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').put(rec);
     tx.oncomplete = () => { db.close(); res(); }; tx.onerror = () => { db.close(); rej(tx.error); };
   });
 }
-async function irsInboxDel(id) {
+async function irsIdbDel(id) {
   const db = await irsInboxDb();
   return new Promise((res, rej) => {
     const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').delete(id);
     tx.oncomplete = () => { db.close(); res(); }; tx.onerror = () => { db.close(); rej(tx.error); };
   });
+}
+// Kaydet/sil: önce bu tarayıcıya, sonra (giriş yapılmışsa) buluta — böylece her cihazda aynı liste görünür
+async function irsInboxPut(rec) {
+  rec.updatedAt = Date.now();
+  await irsIdbPut(rec);
+  try { if (window.irsCloud) window.irsCloud.push(rec.id); } catch (e) { console.warn(e); }
+}
+async function irsInboxDel(id) {
+  let ch = 0;
+  try { const r = await irsIdbGet(id); ch = (r && r.cloudChunks) || 0; } catch (e) {}
+  await irsIdbDel(id);
+  try { if (window.irsCloud) window.irsCloud.del(id, ch); } catch (e) { console.warn(e); }
+}
+window.irsCloudStatusText = '';
+function irsSetCloudStatus(t) {
+  window.irsCloudStatusText = t || '';
+  const el = document.getElementById('irsCloudStatus');
+  if (el) el.textContent = window.irsCloudStatusText;
 }
 
 async function irsReloadIdx() {
@@ -9840,6 +9839,7 @@ async function irsReloadIdx() {
   const idx = new Map();
   all.forEach(r => { if (r.irsNo) { const k = irsNorm(r.irsNo); if (!idx.has(k)) idx.set(k, []); idx.get(k).push(r.id); } });
   window.irsFileIdx = idx;
+  try { if (window.irsCloud) window.irsCloud.pushMissing(all); } catch (e) {}
   irsInboxPendingCount = all.filter(r => !r.irsNo).length;
   updateSharedIrsBanner();
   const btn = document.getElementById('openIrsInboxBtn');
@@ -9914,23 +9914,19 @@ function ensureIrsInboxModal() {
       <h3 style="margin:0;">📥 Gelen irsaliyeler</h3>
       <button type="button" id="irsInboxClose">Kapat</button>
     </div>
-    <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">WhatsApp'ta irsaliye fotoğrafına/PDF'ine basılı tutup <b>Paylaş → Cari Takip</b> deyin; dosya buraya düşer. Üzerindeki irsaliye numarasını yazıp kaydedince aynı numaralı seferin yanında <b>📎 İrsaliye</b> düğmesi çıkar.</p>
+    <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">WhatsApp'ta irsaliye fotoğrafına/PDF'ine basılı tutup <b>Paylaş → Cari Takip</b> deyin; dosya buraya düşer. Bulut girişi açıksa dosyalar tüm cihazlarda (ev, dükkân, telefon) aynı görünür. Üzerindeki irsaliye numarasını yazıp kaydedince aynı numaralı seferin yanında <b>📎 İrsaliye</b> düğmesi çıkar.</p>
     <div id="irsDropZone" style="border:2px dashed #B8C4D6; border-radius:10px; padding:12px; margin-bottom:10px; text-align:center; font-size:13px; color:#3A4657; background:#F7F9FC;">
       <button type="button" id="irsPickBtn" class="primary-btn">📎 Bilgisayardan dosya seç</button>
       <input type="file" id="irsPickInput" accept="image/*,application/pdf,.pdf" multiple style="display:none;" />
       <div style="margin-top:6px; font-size:12px; color:#5B6B82;">veya fotoğrafı/PDF'i buraya <b>sürükleyip bırakın</b> ya da WhatsApp Web'de resme sağ tıklayıp <b>Resmi kopyala</b> dedikten sonra bu pencerede <b>Ctrl+V</b> yapın.</div>
     </div>
-    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
-      <button type="button" id="irsAiBtn" class="primary-btn">🤖 Yapay zekayla oku ve cariye işle</button>
-      <span id="irsAiStat" style="font-size:12px; color:#5B6B82;">Numara bekleyen fotoğrafları okur; araç, şoför ve sefer tanımı net eşleşenleri şoför ve firma carisine işler, kalanları forma doldurur.</span>
-    </div>
+    <div id="irsCloudStatus" style="font-size:12px; color:#5B6B82; margin:0 0 8px;"></div>
     <div id="irsInboxMsg" style="display:none; font-size:12.5px; padding:8px 10px; border-radius:8px; background:#EAF6EF; color:#1D6B4A; margin-bottom:10px;"></div>
     <div id="irsInboxBody"></div>
     <datalist id="irsDrvDl"></datalist><datalist id="irsVehDl"></datalist><datalist id="irsDefDl"></datalist>
   </div>`;
   document.body.appendChild(ov);
   ov.querySelector('#irsInboxClose').addEventListener('click', closeIrsInbox);
-  ov.querySelector('#irsAiBtn').addEventListener('click', irsAiOkuIsle);
   ov.addEventListener('click', e => { if (e.target === ov) closeIrsInbox(); });
   return ov;
 }
@@ -9940,131 +9936,6 @@ async function openIrsInbox() {
   ov.style.display = 'flex';
   await renderIrsInbox();
 }
-
-// ---- Yapay zeka irsaliye okuması -> sefer (şoför carisi) + firma carisi ----
-function irsNormTr(s) { return String(s || '').toLocaleLowerCase('tr-TR').replace(/[^a-z0-9çğıöşü]/g, ''); }
-function irsPlateNorm(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-function irsFindVehicle(plaka) { const p = irsPlateNorm(plaka); return p ? (data.vehicles.find(v => irsPlateNorm(v.name) === p) || null) : null; }
-function irsFindDriver(ad, veh) {
-  const n = irsNormTr(ad);
-  return (n && data.drivers.find(d => irsNormTr(d.name) === n)) || (veh && data.drivers.find(d => d.vehicleId === veh.id)) || null;
-}
-function irsFindFirmAcc(firma) {
-  const n = irsNormTr(firma); if (n.length < 3) return null;
-  const list = data.accounts.filter(a => a.type !== 'sofor');
-  const ex = list.filter(a => irsNormTr(a.name) === n); if (ex.length === 1) return ex[0];
-  const par = list.filter(a => { const m = irsNormTr(a.name); return m.length >= 4 && (m.includes(n) || n.includes(m)); });
-  return par.length === 1 ? par[0] : null;
-}
-function irsFindDef(metin, veh) {
-  const n = irsNormTr(metin); if (!n) return null;
-  let c = data.tripDefs.filter(t => irsNormTr(t.name).length >= 3 && n.includes(irsNormTr(t.name)));
-  if (c.length > 1 && veh) { const k = c.filter(t => (t.category || 'tir') === (veh.category || 'tir')); if (k.length) c = k; }
-  return c[0] || null;
-}
-// o: {no, date, driver, veh, td, price, firmAccId, firmAmount}
-function irsIsleCore(o) {
-  const trip = { id: 'trip_' + Date.now(), irsaliyeNo: o.no, driverId: o.driver.id, vehicleId: o.veh.id, date: o.date, desc: o.td.name, price: o.price,
-    pageId: (typeof activeSeferPageId !== 'undefined' && activeSeferPageId && activeSeferPageId !== '__ALL__') ? activeSeferPageId : null, linkedTxId: null, firmTxId: null };
-  upsertTripTx(trip);
-  data.trips.push(trip);
-  let firmAcc = null;
-  if (o.firmAccId && o.firmAmount > 0) {
-    firmAcc = data.accounts.find(a => a.id === o.firmAccId) || null;
-    if (firmAcc) {
-      if (!data.transactions[firmAcc.id]) data.transactions[firmAcc.id] = [];
-      const tx = { id: 'tx_' + Date.now() + '_f', date: o.date, desc: 'İrs. No: ' + o.no + ' — ' + o.td.name, irsaliyeNo: o.no, vehiclePlate: o.veh.name, debit: o.firmAmount, credit: 0 };
-      data.transactions[firmAcc.id].push(tx);
-      trip.firmTxId = tx.id;
-    }
-  }
-  return { trip, firmAcc };
-}
-function irsIsleMesaj(o, r) {
-  const sAcc = o.driver.accountId ? data.accounts.find(a => a.id === o.driver.accountId) : null;
-  return '✔ İrsaliye ' + o.no + ': ' + fmtDate(o.date) + ' — ' + o.driver.name + ' (' + o.veh.name + '), ' + o.td.name + ' seferi kaydedildi. ' +
-    (o.price !== null && sAcc ? fmt(o.price) + ' hakediş ' + sAcc.name + ' carisine, ' : 'Şoför carisine tutar yazılmadı, ') +
-    (r.firmAcc ? fmt(o.firmAmount) + ' ' + r.firmAcc.name + ' carisine (borç sütunu) işlendi.' : 'firma carisine hareket yazılmadı.');
-}
-
-function irsPrefVeh(r) { const v = irsFindVehicle(r.aiPlaka); if (v) return v.name; const d = irsFindDriver(r.aiSofor, null); const dv = d && d.vehicleId ? data.vehicles.find(x => x.id === d.vehicleId) : null; return dv ? dv.name : ''; }
-function irsPrefDrv(r) { const v = irsFindVehicle(r.aiPlaka); const d = irsFindDriver(r.aiSofor, v); return d ? d.name : ''; }
-function irsPrefDef(r) { const t = irsFindDef(r.aiUrun, irsFindVehicle(r.aiPlaka)); return t ? t.name : ''; }
-// Yapay zeka ile bekleyen irsaliyeleri oku; net eşleşenleri cariye işle, kalanları forma öner olarak yaz
-let irsAiBusy = false;
-async function irsAiOkuIsle() {
-  if (irsAiBusy) return;
-  const stat = document.getElementById('irsAiStat'), btn = document.getElementById('irsAiBtn');
-  let c = null;
-  try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
-  if (!c || !c.url || !c.key) {
-    const url = prompt('Yapay zeka okuma adresi (Firebase aiBelge fonksiyonunun URL\'si, örn. https://europe-west1-PROJE.cloudfunctions.net/aiBelge):', (c && c.url) || ''); if (!url) return;
-    const key = prompt('AI_BELGE_KEY (fonksiyona tanımladığınız anahtar):', (c && c.key) || ''); if (!key) return;
-    c = { url: url.trim(), key: key.trim() };
-    try { localStorage.setItem('irs-ai-v1', JSON.stringify(c)); } catch (e) {}
-  }
-  const aiCagri = async (govde) => {
-    const r = await fetch(c.url + (c.url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(govde) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { if (r.status === 401) { try { localStorage.removeItem('irs-ai-v1'); } catch (e) {} } throw new Error(j.error || ('Sunucu ' + r.status)); }
-    return j;
-  };
-  const kucult = file => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.85).split(',')[1]); }; img.onerror = () => rej(new Error('Resim açılamadı')); img.src = u; });
-  const all = await irsReloadIdx();
-  const pending = all.filter(r => !r.irsNo).sort((a, b) => a.sharedAt - b.sharedAt);
-  const imgs = pending.filter(r => !irsIsPdf(r));
-  const pdfN = pending.length - imgs.length;
-  if (!imgs.length) { irsInboxMsg = pending.length ? 'Bekleyenler PDF; yapay zeka yalnızca fotoğrafları okuyabilir, PDF\'lerin numarasını elle girin.' : 'Numara bekleyen dosya yok.'; await renderIrsInbox(); return; }
-  irsAiBusy = true; btn.disabled = true;
-  const sonuc = { islendi: 0, onerildi: 0, hata: 0, notlar: [] };
-  const num = v => parseFloat(String(v == null ? '' : v).replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
-  try {
-    for (let i = 0; i < imgs.length; i++) {
-      const r = imgs[i];
-      stat.textContent = '🤖 Okunuyor ' + (i + 1) + '/' + imgs.length + '...';
-      try {
-        const b64 = await kucult(r.blob);
-        const j = await aiCagri({ resim: b64, tip: 'image/jpeg' });
-        const b = (j && j.belge) || {};
-        const no = String(b.numara || '').trim();
-        r.aiNo = no; r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
-        r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
-        let veh = irsFindVehicle(b.plaka);
-        const drv = irsFindDriver(b.sofor, veh);
-        if (!veh && drv && drv.vehicleId) veh = data.vehicles.find(v => v.id === drv.vehicleId) || null;
-        const td = irsFindDef(r.aiUrun, veh);
-        const firmAcc = irsFindFirmAcc(b.firma);
-        const sorun = [];
-        if (!b.emin) sorun.push('emin değil');
-        if (!no) sorun.push('numara yok');
-        if (!r.aiTarih) sorun.push('tarih yok');
-        if (!veh) sorun.push('araç'); if (!drv) sorun.push('şoför'); if (!td) sorun.push('sefer tanımı');
-        if (!sorun.length) {
-          if (findIrsConflict(no, null, veh.id)) sorun.push('aynı araçta mükerrer no');
-          else if (findIrsOtherVehicle(no, null, veh.id).length) sorun.push('no başka araçta da var');
-          else if (irsNoOutsideBooklets(no)) sorun.push('no koçan aralığı dışında');
-        }
-        if (!sorun.length) {
-          const fa = firmAcc ? (r.aiTutar > 0 ? r.aiTutar : (td.price > 0 ? td.price : 0)) : 0;
-          const o = { no, date: r.aiTarih, driver: drv, veh, td, price: td.price > 0 ? td.price : null, firmAccId: firmAcc ? firmAcc.id : null, firmAmount: fa };
-          irsIsleCore(o);
-          r.irsNo = no; r.aiAuto = true;
-          await new Promise(res => setTimeout(res, 5));
-          sonuc.islendi++;
-        } else {
-          sonuc.onerildi++; sonuc.notlar.push((no || r.name) + ': ' + sorun.join(', '));
-        }
-        await irsInboxPut(r);
-      } catch (e) { sonuc.hata++; sonuc.notlar.push(r.name + ': ' + (e.message || e)); }
-    }
-    save();
-    try { renderTrips(); renderList(); } catch (e) {}
-  } finally { irsAiBusy = false; btn.disabled = false; stat.textContent = ''; }
-  irsInboxMsg = '🤖 ' + sonuc.islendi + ' irsaliye sefer + cariye işlendi, ' + sonuc.onerildi + ' tanesi kontrolünüz için forma dolduruldu' + (sonuc.hata ? ', ' + sonuc.hata + ' hata' : '') + (pdfN ? ', ' + pdfN + ' PDF atlandı' : '') + '.' +
-    (sonuc.notlar.length ? ' Kontrol: ' + sonuc.notlar.slice(0, 6).join(' | ') : '') + ' Yapay zeka okumasını mutlaka kontrol edin; yanlışsa "Numarayı değiştir" ile geri alın.';
-  await renderIrsInbox();
-}
-
 async function renderIrsInbox() {
   irsFreeUrls();
   const all = (await irsReloadIdx()).sort((a, b) => b.sharedAt - a.sharedAt);
@@ -10072,8 +9943,8 @@ async function renderIrsInbox() {
   const msgEl = document.getElementById('irsInboxMsg');
   msgEl.style.display = irsInboxMsg ? 'block' : 'none';
   msgEl.textContent = irsInboxMsg;
+  irsSetCloudStatus(window.irsCloudStatusText);
   document.getElementById('irsDrvDl').innerHTML = data.drivers.slice().sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(d => `<option value="${escapeHtml(d.name)}"></option>`).join('');
-  (function(){ let e = document.getElementById('irsFirmDl'); if (!e) { e = document.createElement('datalist'); e.id = 'irsFirmDl'; document.body.appendChild(e); } e.innerHTML = data.accounts.filter(a => a.type !== 'sofor').slice().sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(a => `<option value="${escapeHtml(a.name)}"></option>`).join(''); })();
   document.getElementById('irsVehDl').innerHTML = data.vehicles.map(v => `<option value="${escapeHtml(v.name)}"></option>`).join('');
   document.getElementById('irsDefDl').innerHTML = Array.from(new Set(data.tripDefs.map(t => t.name))).sort((a, b) => a.localeCompare(b, 'tr')).map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
   const when = ts => { const d = new Date(ts); return d.toLocaleDateString('tr-TR') + ' ' + d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }); };
@@ -10095,18 +9966,14 @@ async function renderIrsInbox() {
             <button type="button" class="irsDelBtn" data-id="${r.id}" style="color:#C43D33;">Sil</button>
           </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-            <input type="date" class="irsProcDate" data-id="${r.id}" value="${/^\d{4}-\d\d-\d\d$/.test(r.aiTarih || '') ? r.aiTarih : localDateStr()}" style="flex:0 0 140px;" />
-            <input type="text" class="irsProcDrv" data-id="${r.id}" list="irsDrvDl" value="${escapeHtml(irsPrefDrv(r))}" placeholder="Şoför..." autocomplete="off" style="flex:1; min-width:140px;" />
-            <input type="text" class="irsProcVeh" data-id="${r.id}" list="irsVehDl" value="${escapeHtml(irsPrefVeh(r))}" placeholder="Araç..." autocomplete="off" style="flex:1; min-width:120px;" />
+            <input type="date" class="irsProcDate" data-id="${r.id}" value="${localDateStr()}" style="flex:0 0 140px;" />
+            <input type="text" class="irsProcDrv" data-id="${r.id}" list="irsDrvDl" placeholder="Şoför..." autocomplete="off" style="flex:1; min-width:140px;" />
+            <input type="text" class="irsProcVeh" data-id="${r.id}" list="irsVehDl" placeholder="Araç..." autocomplete="off" style="flex:1; min-width:120px;" />
           </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-            <input type="text" class="irsProcDef" data-id="${r.id}" list="irsDefDl" value="${escapeHtml(irsPrefDef(r))}" placeholder="Sefer tanımı..." autocomplete="off" style="flex:1; min-width:160px;" />
-            <input type="number" class="irsProcPrice" data-id="${r.id}" value="${irsPrefDef(r) ? ((data.tripDefs.find(t => t.name === irsPrefDef(r)) || {}).price || '') : ''}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
-            <button type="button" class="irsProcBtn primary-btn" data-id="${r.id}">➕ Sefer + firma carisine işle</button>
-          </div>
-          <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-            <input type="text" class="irsProcFirm" data-id="${r.id}" list="irsFirmDl" value="${escapeHtml((irsFindFirmAcc(r.aiFirma) || {}).name || '')}" placeholder="Firma carisi${r.aiFirma ? ' (okunan: ' + escapeHtml(r.aiFirma) + ')' : ''}..." autocomplete="off" style="flex:1; min-width:160px;" />
-            <input type="number" class="irsProcFirmAmt" data-id="${r.id}" value="${r.aiTutar > 0 ? r.aiTutar : ''}" placeholder="Firma tutarı (boşsa firmaya yazılmaz)" step="0.01" style="flex:0 0 230px;" />
+            <input type="text" class="irsProcDef" data-id="${r.id}" list="irsDefDl" placeholder="Sefer tanımı..." autocomplete="off" style="flex:1; min-width:160px;" />
+            <input type="number" class="irsProcPrice" data-id="${r.id}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
+            <button type="button" class="irsProcBtn primary-btn" data-id="${r.id}">➕ Sefer olarak işle</button>
           </div>
         </div>
       </div>`).join('');
@@ -10159,7 +10026,7 @@ async function renderIrsInbox() {
   }));
   body.querySelectorAll('.irsProcDef').forEach(i => i.addEventListener('input', () => {
     const td = defFor(i.value, vehByName(q('irsProcVeh', i.dataset.id).value));
-    if (td) { q('irsProcPrice', i.dataset.id).value = td.price; q('irsProcFirmAmt', i.dataset.id).value = td.price; }
+    if (td) q('irsProcPrice', i.dataset.id).value = td.price;
   }));
   body.querySelectorAll('.irsProcBtn').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.id, r = byId(id); if (!r) return;
@@ -10185,18 +10052,16 @@ async function renderIrsInbox() {
     if (!confirmIrsOtherVehicle(no, null, veh.id, driver.id, date)) { noInp.focus(); return; }
     if (irsNoOutsideBooklets(no) && !confirm(IRS_NO_BOOKLET_MSG(no) + '\n\nYine de sefer olarak işlensin mi?')) return;
     const price = priceVal === '' ? null : parseFloat(priceVal);
-    const firmName = q('irsProcFirm', id).value.trim();
-    const firmAmt = parseFloat(q('irsProcFirmAmt', id).value) || 0;
-    const firmAcc = firmName ? data.accounts.find(a => a.type !== 'sofor' && a.name === firmName) : null;
-    if (firmName && !firmAcc) { alert('Firma carisi listede yok: ' + firmName); return; }
-    if (firmAmt > 0 && !firmAcc) { alert('Firma tutarı girildi ama firma carisi seçilmedi.'); return; }
-    const o = { no, date, driver, veh, td, price, firmAccId: firmAcc ? firmAcc.id : null, firmAmount: firmAmt };
-    const res = irsIsleCore(o);
+    const trip = { id: 'trip_' + Date.now(), irsaliyeNo: no, driverId: driver.id, vehicleId: veh.id, date, desc: td.name, price, pageId: activeSeferPageId === '__ALL__' ? null : activeSeferPageId, linkedTxId: null };
+    upsertTripTx(trip);
+    data.trips.push(trip);
     r.irsNo = no;
     await irsInboxPut(r);
     save();
     renderTrips(); renderList();
-    irsInboxMsg = irsIsleMesaj(o, res);
+    const acc = driver.accountId ? data.accounts.find(a => a.id === driver.accountId) : null;
+    irsInboxMsg = '✔ İrsaliye ' + no + ': ' + fmtDate(date) + ' — ' + driver.name + ' (' + veh.name + '), ' + td.name + ' seferi kaydedildi' +
+      (price !== null && acc ? ' ve ' + fmt(price) + ' tutarında ' + acc.name + ' carisine işlendi.' : (price === null ? '. Hakediş girilmediği için cariye tutar yazılmadı.' : '. Şoförün bağlı carisi olmadığı için cariye yazılmadı.'));
     await renderIrsInbox();
   }));
 
@@ -10953,22 +10818,6 @@ document.getElementById('remList').addEventListener('click', e => {
     return t.replace(/^0+(?=.)/, '').toLocaleUpperCase('tr-TR');
   }
   const normPl = v => String(v == null ? '' : v).toLocaleUpperCase('tr-TR').replace(/[^0-9A-ZĞÜŞİÖÇ]/g, '');
-  // Kalıcı plaka eşleştirme tablosu: Excel'deki (yanlış) yazım -> programdaki araç adı
-  const PL_ALIAS_KEY = 'hkPlateAlias';
-  const plAliasLoad = () => { try { return JSON.parse(localStorage.getItem(PL_ALIAS_KEY) || '{}') || {}; } catch (_) { return {}; } };
-  const plAliasSave = o => { try { localStorage.setItem(PL_ALIAS_KEY, JSON.stringify(o)); } catch (_) {} };
-  const plFold = v => normPl(v).replace(/O/g, '0').replace(/[Iİ]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/G/g, '6');
-  function plLev(a, b) {
-    const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
-    let prev = Array.from({ length: n + 1 }, (_, j) => j);
-    for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
-    return prev[n];
-  }
-  function plSuggest(raw, vehicles) {
-    const f = plFold(raw); const out = [];
-    vehicles.forEach(v => { const d = plLev(f, plFold(v.name)); if (d <= 2) out.push({ name: v.name, d }); });
-    return out.sort((a, b) => a.d - b.d);
-  }
   function toIso(v) {
     if (v == null || v === '') return '';
     if (typeof v === 'number') {
@@ -11025,27 +10874,22 @@ document.getElementById('remList').addEventListener('click', e => {
   }
 
   function compare() {
-    { const al = plAliasLoad(); hkExcelRows.forEach(r => { if (r.plakaOrj === undefined) r.plakaOrj = r.plaka; const m = al[normPl(r.plakaOrj)]; r.plaka = m || r.plakaOrj; }); }
-    const dFrom = (document.getElementById('hkDateFrom') || {}).value || '', dTo = (document.getElementById('hkDateTo') || {}).value || '';
-    const manualRange = !!(dFrom || dTo);
-    const inRng = d => !manualRange || (!!d && (!dFrom || d >= dFrom) && (!dTo || d <= dTo));
-    const exRows = hkExcelRows.filter(r => !manualRange || inRng(r.tarih || r.tarih2));
-    const rangeOnly = !manualRange && document.getElementById('hkRangeOnly').checked;
-    const dates = exRows.map(r => r.tarih).filter(Boolean).sort();
+    const rangeOnly = document.getElementById('hkRangeOnly').checked;
+    const dates = hkExcelRows.map(r => r.tarih).filter(Boolean).sort();
     const minD = dates[0] || '', maxD = dates[dates.length - 1] || '';
     const months = new Set(dates.map(d => d.slice(0, 7)));
     const vehName = id => { const v = data.vehicles.find(x => x.id === id); return v ? v.name : ''; };
     const ciciOnly = document.getElementById('hkCiciOnly').checked;
-    const trips = (data.trips || []).filter(t => inRng(t.date) && normNo(t.irsaliyeNo) && (!ciciOnly || fkNormName(t.desc).includes('cici')));
+    const trips = (data.trips || []).filter(t => normNo(t.irsaliyeNo) && (!ciciOnly || fkNormName(t.desc).includes('cici')));
     const tripsByNo = new Map();
     trips.forEach(t => { const k = normNo(t.irsaliyeNo); if (!tripsByNo.has(k)) tripsByNo.set(k, []); tripsByNo.get(k).push(t); });
     const exByNo = new Map();
-    exRows.forEach(r => { if (!exByNo.has(r.no)) exByNo.set(r.no, []); exByNo.get(r.no).push(r); });
+    hkExcelRows.forEach(r => { if (!exByNo.has(r.no)) exByNo.set(r.no, []); exByNo.get(r.no).push(r); });
 
     const missingInApp = [], plateDiff = [], dateDiff = [], ok = [], dupExcel = [];
     const matchedTripIds = new Set();
     const manual = data.hkManual || {};
-    exRows.forEach(r => {
+    hkExcelRows.forEach(r => {
       let cands = tripsByNo.get(r.no) || [];
       let isManual = false;
       if (!cands.length && manual[r.no]) {
@@ -11078,25 +10922,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const fdm = d => d ? fmtDate(d) : '';
     missingInExcel.forEach(t => exDateForTrip.set(t.id, missingInApp.filter(r => sameDay(r, t)).map(r => fdm(r.tarih)).join(', ')));
     missingInApp.forEach(r => progDateForRow.set(r, missingInExcel.filter(t => sameDay(r, t)).map(t => fdm(t.date)).join(', ')));
-    // Araç + gün bazında sefer sayısı karşılaştırması (Excel ve program)
-    const dayMap = new Map();
-    const dayGet = (pl, d, label) => { const k = normPl(pl) + '|' + d; if (!dayMap.has(k)) dayMap.set(k, { plaka: label || pl, date: d, exNos: new Set(), prog: [] }); return dayMap.get(k); };
-    exRows.forEach(r => { const d = r.tarih || r.tarih2; if (!d || !normPl(r.plaka)) return; dayGet(r.plaka, d, r.plaka).exNos.add(r.no); });
-    (data.trips || []).forEach(t => {
-      if (!t.date || !t.vehicleId || isIst(t)) return;
-      if (ciciOnly && !fkNormName(t.desc).includes('cici')) return;
-      if (!inRng(t.date)) return;
-      if (rangeOnly && minD && (t.date < minD || t.date > maxD)) return;
-      const vn = vehName(t.vehicleId); if (!normPl(vn)) return;
-      dayGet(vn, t.date, vn).prog.push(t);
-    });
-    const dayRows = Array.from(dayMap.values()).map(x => ({ plaka: x.plaka, date: x.date, ex: x.exNos.size, pr: x.prog.length, exNos: Array.from(x.exNos), prNos: x.prog.map(t => t.irsaliyeNo || '(no yok)') }))
-      .map(x => { const pn = new Set(x.prNos.map(n => normNo(n))), en = new Set(x.exNos.map(n => normNo(n))); x.exOnly = x.exNos.filter(n => !pn.has(normNo(n)) && !tripsByNo.has(normNo(n))); x.prOnly = x.prNos.filter(n => !en.has(normNo(n)) && !exByNo.has(normNo(n))); x.diff = x.exOnly.length > 0 || x.prOnly.length > 0; return x; })
-      .sort((a, b) => a.date.localeCompare(b.date) || a.plaka.localeCompare(b.plaka, 'tr'));
-    const dayPlate = new Map();
-    dayRows.forEach(x => { const k = normPl(x.plaka); if (!dayPlate.has(k)) dayPlate.set(k, { plaka: x.plaka, ex: 0, pr: 0, days: 0, diffDays: 0, exOnly: [], prOnly: [] }); const a = dayPlate.get(k); a.ex += x.ex; a.pr += x.pr; a.days++; if (x.diff) a.diffDays++; const dm = fmtDate(x.date).slice(0, 5); x.exOnly.forEach(n => a.exOnly.push(n + ' (' + dm + ')')); x.prOnly.forEach(n => a.prOnly.push(n + ' (' + dm + ')')); });
-    const plateRows = Array.from(dayPlate.values()).sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr'));
-    hkLast = { exCount: exRows.length, dFrom, dTo, dayRows, plateRows, tripsByNo, exNoForTrip, progNoForRow, exDateForTrip, progDateForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
+    hkLast = { tripsByNo, exNoForTrip, progNoForRow, exDateForTrip, progDateForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
     render();
   }
 
@@ -11114,58 +10940,16 @@ document.getElementById('remList').addEventListener('click', e => {
     const h = hkLast; if (!h) return;
     const card = (label, val, bad) => '<div class="card"><p class="label">' + label + '</p><p class="value" style="' + (bad && val > 0 ? 'color:#C43D33;' : '') + '">' + val + '</p></div>';
     document.getElementById('hkSummary').innerHTML =
-      card('Excel satırı', h.exCount) + card('Eşleşen', h.ok.length) +
+      card('Excel satırı', hkExcelRows.length) + card('Eşleşen', h.ok.length) +
       card("Excel'de var, programda yok", h.missingInApp.length, true) + card("Programda var, Excel'de yok", h.missingInExcel.length, true) +
       card("Excel'de mükerrer", h.dupExcel.length, true);
     const sec = (title, note, body) => '<p style="font-weight:600; font-size:14px; margin:16px 0 4px;">' + title + '</p><p style="font-size:12px; color:#5B6B82; margin:0 0 6px;">' + note + '</p>' + body;
-    const progPl = new Set((data.vehicles || []).map(v => normPl(v.name)));
-    const al = plAliasLoad();
-    const unm = new Map();
-    hkExcelRows.forEach(r => { const k = normPl(r.plakaOrj !== undefined ? r.plakaOrj : r.plaka); if (!k || al[k] || progPl.has(k)) return; if (!unm.has(k)) unm.set(k, { raw: r.plakaOrj !== undefined ? r.plakaOrj : r.plaka, n: 0 }); unm.get(k).n++; });
-    const vopts = sel => '<option value="">— araç seç —</option>' + (data.vehicles || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'tr')).map(v => '<option value="' + e(v.name) + '"' + (v.name === sel ? ' selected' : '') + '>' + e(v.name) + '</option>').join('');
-    const aliasHtml =
-      sec('Eşleşmeyen plakalar', "Excel'deki bu plakalar programdaki hiçbir araçla birebir eşleşmiyor (yazım hatası olabilir). Eşleştirdiklerin kaydedilir ve sonraki Excel'lerde de uygulanır.",
-        (unm.size ? table(['Excel\'deki plaka', 'Satır', 'Programdaki araç', 'İşlem'], Array.from(unm.entries()).map(([k, u]) => {
-          const sg = plSuggest(u.raw, data.vehicles || []);
-          return [e(u.raw), u.n, '<select class="hkAliasSel" data-k="' + e(k) + '">' + vopts(sg.length ? sg[0].name : '') + '</select>' + (sg.length ? ' <span style="font-size:11px;color:#5B6B82">öneri: ' + e(sg.map(x => x.name).join(', ')) + '</span>' : ''),
-            '<button class="hkAliasBtn" data-k="' + e(k) + '">Eşleştir</button>'];
-        })) : '<p style="font-size:12px;color:#1D8A5B">Tüm plakalar programdaki araçlarla eşleşiyor.</p>') +
-        (Object.keys(al).length ? '<p style="font-weight:600; font-size:13px; margin:10px 0 4px;">Kayıtlı eşleştirmeler</p>' + table(['Excel\'deki yazım', 'Programdaki araç', 'İşlem'], Object.entries(al).map(([k, v]) => [e(k), e(v), '<button class="hkAliasDel" data-k="' + e(k) + '">Kaldır</button>'])) : ''));
-    document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
-    document.getElementById('hkResult').innerHTML = '<div class="hkKeep" style="margin:6px 0;font-size:13px;">Görünüm: <select id="hkView"><option value="all"' + (window._hkView === 'all' ? ' selected' : '') + '>Tüm rapor</option><option value="day"' + (window._hkView === 'all' ? '' : ' selected') + '>Sadece gün bazlı sefer sayısı</option></select></div><div class="' + (window._hkView === 'all' ? '' : 'hkAliasOff') + '">' + aliasHtml + '</div>' +
+    document.getElementById('hkResult').innerHTML =
       sec("Excel'de var, programda işlenmemiş", "Hakedişte görünen ama şoföre işlenmemiş irsaliye no'ları. Aynı araç ve aynı günde programda eşleşmeyen bir no varsa yan sütunda görünür (yanlış yazılmış no olabilir).",
         table(['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Programdaki tarih', 'Açıklama', 'Plaka', 'Excel tarihi', 'Firma', 'Excel kaynağı', 'İşlem'], h.missingInApp.map((r, i) => [e(r.noRaw), e(h.progNoForRow.get(r) || '—'), e(h.progDateForRow.get(r) || '—'), e(r.aciklama) || '—', e(r.plaka) || '—', fd(r.tarih), e(r.firma) || '—', e(r.kaynak), '<button class="btn" data-hk-match="' + i + '" style="padding:4px 10px; font-size:12px;">Elle eşleştir</button>']))) +
       sec("Programda işlenmiş, Excel'de yok", "Şoföre işlediğin ama hakediş dosyasında bulunmayan no'lar (İstanbul tek/çift seferleri hariç). Yan sütunda aynı araç ve aynı günde Excel'de eşleşmeyen no varsa gösterilir." + (h.months.length ? ' (karşılaştırılan ay: ' + h.months.map(m => TR_MONTHS[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4)).join(', ') + ').' : '.'),
         table(['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Excel tarihi', 'Programdaki tarih', 'Şoför', 'Açıklama', 'Plaka', 'İşlem'], h.missingInExcel.map((t, i) => [e(t.irsaliyeNo), e(h.exNoForTrip.get(t.id) || '—'), e(h.exDateForTrip.get(t.id) || '—'), fd(t.date), tripWho(t), e(t.desc || '') || '—', e(h.vehName(t.vehicleId)) || '—', '<button class="btn" data-hk-match2="' + i + '" style="padding:4px 10px; font-size:12px;">Elle eşleştir</button>']))) +
-      '<div class="hkKeep">' + sec('Araç / gün bazında sefer sayısı', "Excel'deki (benzersiz irsaliye no) ve programdaki sefer adedi, plaka ve gün bazında. Farklı olan günler kırmızı gösterilir.",
-        '<label style="font-size:12px;"><input type="checkbox" id="hkDayOnlyDiff" ' + (window._hkDayOnlyDiff === false ? '' : 'checked') + '> Sadece farklı olan günleri göster</label>' +
-        '<p style="font-weight:600; font-size:13px; margin:10px 0 4px;">Araç toplamı (seçilen aralık)</p>' +
-        table(['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program − Excel)', 'Gün sayısı', 'Farklı gün', "Excel'de var, programda yok", "Programda var, Excel'de yok", 'Yanlış plaka eşleştir'], h.plateRows.map(a => {
-          const redNosP = arr => arr.length ? '<b style="color:#C43D33;font-size:12px">' + e(arr.join(', ')) + '</b>' : '<span style="opacity:.5">—</span>';
-          const k = normPl(a.plaka); const alN = Object.entries(al).filter(([x, v]) => normPl(v) === k);
-          const label = e(a.plaka) + alN.map(([x]) => ' <span style="font-size:11px;color:#2F6FE0">(Excel\'de yanlış: ' + e(x) + ' <button class="hkAliasDel" data-k="' + e(x) + '" style="font-size:11px;padding:1px 6px;">geri al</button>)</span>').join('');
-          let act = '';
-          if (!progPl.has(k)) { const sg = plSuggest(a.plaka, data.vehicles || []); act = '<select class="hkAliasSel">' + vopts(sg.length ? sg[0].name : '') + '</select> <button class="hkAliasBtn" data-k="' + e(k) + '" style="font-size:11px;padding:2px 8px;">Eşleştir</button>'; }
-          return [label, a.ex, a.pr, '<b style="color:' + (a.pr === a.ex ? '#1D8A5B' : '#C43D33') + '">' + (a.pr - a.ex > 0 ? '+' : '') + (a.pr - a.ex) + '</b>', a.days, a.diffDays, redNosP(a.exOnly), redNosP(a.prOnly), act];
-        })) +
-        '<p style="font-weight:600; font-size:13px; margin:12px 0 4px;">Gün gün</p>' +
-        '<div style="margin:0 0 8px;font-size:12px;">Gruplama: <select id="hkDayGroup"><option value="date"' + (window._hkDayGroup === 'plate' ? '' : ' selected') + '>Tarihe göre (düz liste)</option><option value="plate"' + (window._hkDayGroup === 'plate' ? ' selected' : '') + '>Plakaya göre grupla</option></select> ' +
-        'Plaka: <select id="hkDayPlate"><option value="">Tümü</option>' + h.plateRows.map(a => '<option value="' + e(a.plaka) + '"' + (window._hkDayPlate === a.plaka ? ' selected' : '') + '>' + e(a.plaka) + '</option>').join('') + '</select></div>' +
-        (() => {
-          const redNos = a => a.length ? '<b style="color:#C43D33">' + e(a.join(', ')) + '</b>' : '<span style="opacity:.5">—</span>';
-          const diffC = x => '<b style="color:' + (x.pr === x.ex ? '#1D8A5B' : '#C43D33') + '">' + (x.pr - x.ex > 0 ? '+' : '') + (x.pr - x.ex) + '</b>';
-          const rows = h.dayRows.filter(x => (window._hkDayOnlyDiff === false || x.diff) && (!window._hkDayPlate || x.plaka === window._hkDayPlate));
-          if (window._hkDayGroup !== 'plate')
-            return table(['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok"], rows.map(x => [fd(x.date), e(x.plaka), x.ex, x.pr, diffC(x), redNos(x.exOnly), redNos(x.prOnly)]));
-          const g = new Map(); rows.forEach(x => { if (!g.has(x.plaka)) g.set(x.plaka, []); g.get(x.plaka).push(x); });
-          if (!g.size) return '<p style="font-size:12px;opacity:.7">Gösterilecek kayıt yok.</p>';
-          return Array.from(g.entries()).sort((a, b) => a[0].localeCompare(b[0], 'tr')).map(([pl, arr]) => {
-            const ex = arr.reduce((t, x) => t + x.ex, 0), pr = arr.reduce((t, x) => t + x.pr, 0);
-            return '<details open style="margin:6px 0;"><summary style="cursor:pointer;font-weight:600;font-size:13px;">' + e(pl) + ' — Excel ' + ex + ' / Program ' + pr + ' (fark ' + (pr - ex > 0 ? '+' : '') + (pr - ex) + ', ' + arr.length + ' gün)</summary>' +
-              table(['Tarih', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok"], arr.map(x => [fd(x.date), x.ex, x.pr, diffC(x), redNos(x.exOnly), redNos(x.prOnly)])) + '</details>';
-          }).join('');
-        })()) +
-      '</div>' + sec("Excel'de mükerrer no", 'Aynı plaka ve aynı firma için birden fazla satırda geçen irsaliye no (aynı no farklı firmalara yazılmışsa mükerrer sayılmaz).',
+      sec("Excel'de mükerrer no", 'Aynı plaka ve aynı firma için birden fazla satırda geçen irsaliye no (aynı no farklı firmalara yazılmışsa mükerrer sayılmaz).',
         table(['İrsaliye no', 'Plaka', 'Satırlar'], h.dupExcel.map(l => [e(l[0].noRaw), e(l[0].plaka) || '—', l.map(r => e(r.kaynak)).join('<br>')]))) +
       sec('Elle eşleştirilenler', "Excel'deki no ile programdaki no birbirinden farklı olduğu halde senin eşleştirdiğin kayıtlar. Sefer kayıtlarına dokunulmaz; yalnızca bu karşılaştırmada eşleşmiş sayılırlar.",
         table(['Excel irsaliye no', 'Programdaki no', 'Plaka', 'Tarih', 'İşlem'], (function () {
@@ -11174,7 +10958,6 @@ document.getElementById('remList').addEventListener('click', e => {
           return rows;
         })()));
     document.getElementById('hkExportBtn').style.display = 'inline-block';
-    document.getElementById('hkExportDayBtn').style.display = 'inline-block';
   }
 
   document.getElementById('hkResult').addEventListener('click', ev => {
@@ -11223,23 +11006,6 @@ document.getElementById('remList').addEventListener('click', e => {
     }
   });
 
-  document.getElementById('hkResult').addEventListener('click', ev => {
-    const t = ev.target; if (!t || !t.dataset) return;
-    if (t.classList.contains('hkAliasBtn')) {
-      const tr = t.closest('tr'); const sel = tr && tr.querySelector('.hkAliasSel');
-      if (!sel || !sel.value) { alert('Önce programdaki aracı seç.'); return; }
-      const al = plAliasLoad(); al[t.dataset.k] = sel.value; plAliasSave(al); compare(); render();
-    } else if (t.classList.contains('hkAliasDel')) {
-      const al = plAliasLoad(); delete al[t.dataset.k]; plAliasSave(al); compare(); render();
-    }
-  });
-  document.getElementById('hkResult').addEventListener('change', ev => {
-    if (!ev.target) return;
-    if (ev.target.id === 'hkDayOnlyDiff') { window._hkDayOnlyDiff = ev.target.checked; render(); }
-    else if (ev.target.id === 'hkView') { window._hkView = ev.target.value; render(); }
-    else if (ev.target.id === 'hkDayGroup') { window._hkDayGroup = ev.target.value; render(); }
-    else if (ev.target.id === 'hkDayPlate') { window._hkDayPlate = ev.target.value; render(); }
-  });
   document.getElementById('hkFile').addEventListener('change', async ev => {
     const files = Array.from(ev.target.files || []);
     const msg = document.getElementById('hkMsg');
@@ -11259,132 +11025,16 @@ document.getElementById('remList').addEventListener('click', e => {
     if (hkExcelRows.length) compare();
   });
   document.getElementById('hkRangeOnly').addEventListener('change', () => { if (hkExcelRows.length) compare(); });
-  ['hkDateFrom', 'hkDateTo'].forEach(id => document.getElementById(id).addEventListener('change', () => { if (hkExcelRows.length) compare(); }));
-  document.getElementById('hkDateClear').addEventListener('click', () => { document.getElementById('hkDateFrom').value = ''; document.getElementById('hkDateTo').value = ''; if (hkExcelRows.length) compare(); });
   document.getElementById('hkCiciOnly').addEventListener('change', () => { if (hkExcelRows.length) compare(); });
 
-  document.getElementById('hkExportDayBtn').addEventListener('click', () => {
-    const h = hkLast; if (!h) return;
-    const wb = XLSX.utils.book_new();
-    const add = (name, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
-    const plSel = window._hkDayPlate || '';
-    const onlyDiff = window._hkDayOnlyDiff !== false;
-    const pr = h.plateRows.filter(a => !plSel || a.plaka === plSel);
-    add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün', "Excel'de var, programda yok", "Programda var, Excel'de yok"]].concat(pr.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays, a.exOnly.join(', '), a.prOnly.join(', ')])));
-    let dr = h.dayRows.filter(x => (!onlyDiff || x.diff) && (!plSel || x.plaka === plSel));
-    if (window._hkDayGroup === 'plate') dr = dr.slice().sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr') || a.date.localeCompare(b.date));
-    add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok", "Excel no'lar", "Programdaki no'lar"]].concat(dr.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exOnly.join(', '), x.prOnly.join(', '), x.exNos.join(', '), x.prNos.join(', ')])));
-    XLSX.writeFile(wb, 'hakedis-gun-bazli-sefer-' + todayStr() + '.xlsx');
-  });
   document.getElementById('hkExportBtn').addEventListener('click', () => {
     const h = hkLast; if (!h) return;
     const wb = XLSX.utils.book_new();
     const add = (name, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
     add('Excelde var programda yok', [['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Programdaki tarih', 'Açıklama', 'Plaka', 'Excel tarihi', 'Firma', 'Kaynak']].concat(h.missingInApp.map(r => [r.noRaw, h.progNoForRow.get(r) || '', h.progDateForRow.get(r) || '', r.aciklama || '', r.plaka, fd(r.tarih), r.firma, r.kaynak])));
     add('Programda var Excelde yok', [['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Excel tarihi', 'Programdaki tarih', 'Şoför', 'Açıklama', 'Plaka']].concat(h.missingInExcel.map(t => [t.irsaliyeNo, h.exNoForTrip.get(t.id) || '', h.exDateForTrip.get(t.id) || '', fd(t.date), driverVehicleLabelPlain(t), t.desc || '', h.vehName(t.vehicleId) || ''])));
-    add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün', "Excel'de var, programda yok", "Programda var, Excel'de yok"]].concat(h.plateRows.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays, a.exOnly.join(', '), a.prOnly.join(', ')])));
-    add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok", "Excel no'lar", "Programdaki no'lar"]].concat(h.dayRows.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exOnly.join(', '), x.prOnly.join(', '), x.exNos.join(', '), x.prNos.join(', ')])));
     add('Excelde mükerrer', [['İrsaliye no', 'Plaka', 'Satırlar']].concat(h.dupExcel.map(l => [l[0].noRaw, l[0].plaka, l.map(r => r.kaynak).join(' | ')])));
     XLSX.writeFile(wb, 'hakedis-irsaliye-karsilastirma-' + todayStr() + '.xlsx');
-  });
-})();
-</script>
-
-<script>
-// ---- Hakediş Karşılaştırma ekranı: programda işlenen irsaliyeler raporu (tarih aralıklı) ----
-(function(){
-  let last = null;
-  const e = s => escapeHtml(String(s == null ? '' : s));
-  const normNo = v => String(v == null ? '' : v).trim().replace(/\.0+$/, '').replace(/[^0-9A-Za-zĞÜŞİÖÇğüşıöç]/g, '').replace(/^0+(?=.)/, '').toLocaleUpperCase('tr-TR');
-  const vehName = id => { const v = (data.vehicles || []).find(x => x.id === id); return v ? v.name : ''; };
-  const drvName = id => { const d = (data.drivers || []).find(x => x.id === id); return d ? d.name : 'Silinmiş şoför'; };
-  const num = n => Number(n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-  function fillVehicles() {
-    const sel = document.getElementById('hkpVeh'); if (!sel) return;
-    const cur = sel.value;
-    sel.innerHTML = '<option value="">Tümü</option>' + (data.vehicles || []).slice()
-      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'tr'))
-      .map(v => '<option value="' + e(v.id) + '">' + e(v.name) + '</option>').join('');
-    sel.value = cur;
-  }
-
-  function build() {
-    const from = document.getElementById('hkpFrom').value, to = document.getElementById('hkpTo').value;
-    const vehId = document.getElementById('hkpVeh').value;
-    const cici = document.getElementById('hkpCici').checked;
-    if (from && to && from > to) return { error: 'Başlangıç tarihi bitiş tarihinden büyük olamaz.' };
-    const all = (data.trips || []).filter(t => (!from || (t.date && t.date >= from)) && (!to || (t.date && t.date <= to)) &&
-      (!vehId || t.vehicleId === vehId) && (!cici || fkNormName(t.desc).includes('cici')));
-    const withNo = all.filter(t => normNo(t.irsaliyeNo));
-    const noNo = all.length - withNo.length;
-    const cnt = new Map();
-    withNo.forEach(t => { const k = normNo(t.irsaliyeNo); cnt.set(k, (cnt.get(k) || 0) + 1); });
-    const rows = withNo.map(t => ({ date: t.date || '', no: String(t.irsaliyeNo).trim(), driver: drvName(t.driverId), plate: vehName(t.vehicleId), desc: t.desc || '',
-      price: Number(t.price) || 0, dup: cnt.get(normNo(t.irsaliyeNo)) > 1 }))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no, 'tr', { numeric: true }));
-    const byPlate = new Map();
-    rows.forEach(r => { const k = r.plate || '(araçsız)'; if (!byPlate.has(k)) byPlate.set(k, { plate: k, n: 0, total: 0 }); const a = byPlate.get(k); a.n++; a.total += r.price; });
-    const plates = Array.from(byPlate.values()).sort((a, b) => a.plate.localeCompare(b.plate, 'tr'));
-    return { from, to, rows, noNo, plates, uniq: cnt.size, dupNos: Array.from(cnt.entries()).filter(([, c]) => c > 1).length, total: rows.reduce((s, r) => s + r.price, 0) };
-  }
-
-  function titleOf(r) {
-    return 'Programda işlenen irsaliyeler' + ((r.from || r.to) ? ' — ' + (r.from ? fmtDate(r.from) : 'başlangıç') + ' / ' + (r.to ? fmtDate(r.to) : 'bugün') : '');
-  }
-
-  function run() {
-    const msg = document.getElementById('hkpMsg');
-    const r = build();
-    if (r.error) { msg.style.color = '#C43D33'; msg.textContent = r.error; return; }
-    last = r;
-    msg.style.color = '#5B6B82';
-    msg.textContent = r.rows.length ? '' : 'Seçilen tarih aralığında irsaliye no\'su işlenmiş sefer bulunamadı.';
-    if (r.noNo) msg.textContent += (msg.textContent ? ' ' : '') + r.noNo + ' sefer irsaliye no\'su girilmemiş olduğu için rapora alınmadı.';
-    const card = (label, val, bad) => '<div class="card"><p class="label">' + label + '</p><p class="value" style="' + (bad && val > 0 ? 'color:#C43D33;' : '') + '">' + val + '</p></div>';
-    document.getElementById('hkpSummary').innerHTML = card('İşlenen sefer', r.rows.length) + card('Benzersiz irsaliye no', r.uniq) + card('Mükerrer no', r.dupNos, true) + card('Toplam şoför hakedişi', fmt(r.total));
-    const th = h => '<th style="text-align:left; padding:6px 8px; border-bottom:2px solid #D7DCE5; color:#3A4657;">' + h + '</th>';
-    const td = (c, st) => '<td style="padding:6px 8px; border-bottom:1px solid #E7EAF0;' + (st || '') + '">' + c + '</td>';
-    const plateTbl = r.plates.length ? '<p style="font-weight:600; font-size:13px; margin:12px 0 4px;">Araç bazında özet</p><div style="overflow-x:auto;"><table style="border-collapse:collapse; font-size:12.5px;"><thead><tr>' + ['Plaka', 'Sefer', 'Hakediş'].map(th).join('') + '</tr></thead><tbody>' +
-      r.plates.map(a => '<tr>' + td(e(a.plate)) + td(a.n) + td(num(a.total), 'text-align:right;') + '</tr>').join('') + '</tbody></table></div>' : '';
-    const listTbl = r.rows.length ? '<p style="font-weight:600; font-size:13px; margin:12px 0 4px;">İrsaliye listesi</p><div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:12.5px;"><thead><tr>' +
-      ['#', 'Tarih', 'İrsaliye no', 'Şoför', 'Plaka', 'Sefer / Açıklama', 'Hakediş'].map(th).join('') + '</tr></thead><tbody>' +
-      r.rows.map((x, i) => '<tr>' + td(i + 1) + td(x.date ? fmtDate(x.date) : '—') + td('<b' + (x.dup ? ' style="color:#C43D33;" title="Mükerrer"' : '') + '>' + e(x.no) + '</b>' + (x.dup ? ' ⚠' : '')) + td(e(x.driver)) + td(e(x.plate) || '—') + td(e(x.desc) || '—') + td(num(x.price), 'text-align:right;') + '</tr>').join('') + '</tbody></table></div>' : '';
-    document.getElementById('hkpResult').innerHTML = plateTbl + listTbl;
-    document.getElementById('hkpXls').style.display = r.rows.length ? 'inline-block' : 'none';
-    document.getElementById('hkpPrint').style.display = r.rows.length ? 'inline-block' : 'none';
-  }
-
-  document.getElementById('hkpRun').addEventListener('click', run);
-  document.getElementById('hkpClear').addEventListener('click', () => { document.getElementById('hkpFrom').value = ''; document.getElementById('hkpTo').value = ''; if (last) run(); });
-  ['hkpFrom', 'hkpTo', 'hkpVeh', 'hkpCici'].forEach(id => document.getElementById(id).addEventListener('change', () => { if (last) run(); }));
-  document.querySelector('.navBtn[data-view="hakedis"]').addEventListener('click', fillVehicles);
-  try { fillVehicles(); } catch (_) {}
-
-  document.getElementById('hkpXls').addEventListener('click', () => {
-    if (!last) return;
-    if (typeof XLSX === 'undefined') { alert('Excel kütüphanesi yüklenemedi (internet bağlantısını kontrol edin).'); return; }
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['#', 'Tarih', 'İrsaliye no', 'Şoför', 'Plaka', 'Sefer / Açıklama', 'Hakediş (TL)', 'Mükerrer']].concat(
-      last.rows.map((x, i) => [i + 1, x.date ? fmtDate(x.date) : '', x.no, x.driver, x.plate, x.desc, x.price, x.dup ? 'EVET' : '']))), 'İrsaliyeler');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Plaka', 'Sefer', 'Hakediş (TL)']].concat(last.plates.map(a => [a.plate, a.n, a.total])).concat([['TOPLAM', last.rows.length, last.total]])), 'Araç özeti');
-    XLSX.writeFile(wb, 'programda-islenen-irsaliyeler-' + (last.from || 'basi') + '_' + (last.to || todayStr()) + '.xlsx');
-  });
-
-  document.getElementById('hkpPrint').addEventListener('click', () => {
-    if (!last) return;
-    const title = titleOf(last);
-    const body = last.rows.map((x, i) => '<tr><td>' + (i + 1) + '</td><td>' + (x.date ? fmtDate(x.date) : '') + '</td><td' + (x.dup ? ' class="dup"' : '') + '>' + e(x.no) + (x.dup ? ' ⚠' : '') + '</td><td class="l">' + e(x.driver) + '</td><td>' + e(x.plate) + '</td><td class="l">' + e(x.desc) + '</td><td class="r">' + num(x.price) + '</td></tr>').join('');
-    const w = window.open('', '_blank');
-    w.document.write('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>' + e(title) + '</title><style>' +
-      'body{font-family:Arial,Helvetica,sans-serif;padding:14px;color:#1B2028;} h1{font-size:13px;margin:0 0 4px;} p{font-size:11px;margin:0 0 10px;color:#444;}' +
-      'table{border-collapse:collapse;width:100%;} th,td{border:1px solid #999;padding:4px 7px;font-size:10.5px;text-align:center;} td.l{text-align:left;} td.r,th.r{text-align:right;} td.dup{color:#C0392B;font-weight:700;}' +
-      'tfoot td{font-weight:700;background:#F2F2F2;} thead{display:table-header-group;} tr{page-break-inside:avoid;} @page{size:A4 landscape;margin:10mm;}' +
-      '</style></head><body><h1>' + e(title) + '</h1><p>' + last.rows.length + ' sefer · ' + last.uniq + ' benzersiz irsaliye no' + (last.dupNos ? ' · ' + last.dupNos + ' mükerrer no' : '') + '</p>' +
-      '<table><thead><tr><th>#</th><th>Tarih</th><th>İrsaliye no</th><th>Şoför</th><th>Plaka</th><th>Sefer / Açıklama</th><th class="r">Hakediş</th></tr></thead><tbody>' + body + '</tbody>' +
-      '<tfoot><tr><td colspan="6" class="r">TOPLAM</td><td class="r">' + num(last.total) + '</td></tr></tfoot></table>' +
-      '<script>window.onload=function(){window.print();};<\/script></body></html>');
-    w.document.close();
   });
 })();
 </script>
@@ -12027,7 +11677,6 @@ document.getElementById('remList').addEventListener('click', e => {
       img.src = u;
     });
   }
-  window.planAiPost = aiPost; window.planResimKucult = resimKucult; window.planCfg = cfg; window.planAyarla = ayarla;
   function aiPenceresi(c) {
     var eski = document.getElementById('aiOverlay'); if (eski) eski.remove();
     var ov = document.createElement('div'); ov.id = 'aiOverlay';
@@ -12071,51 +11720,7 @@ document.getElementById('remList').addEventListener('click', e => {
           var b = j.belge, adlar = { belge_turu: 'Belge türü', numara: 'Numara', tarih: 'Tarih', firma: 'Firma', plaka: 'Plaka', sofor: 'Şoför', urun: 'Ürün', miktar: 'Miktar', tutar: 'Tutar', kdv: 'KDV', notlar: 'Notlar' };
           out.innerHTML = (b.emin === false ? '<div style="color:#b42318;margin-bottom:6px">⚠ Yapay zeka okumadan emin değil, değerleri kontrol edin.</div>' : '') +
             '<table style="border-collapse:collapse">' + Object.keys(adlar).filter(function (k) { return b[k] !== '' && b[k] != null; }).map(function (k) { return '<tr><td style="padding:3px 12px 3px 0;color:#666">' + adlar[k] + '</td><td><b>' + escapeHtml(String(b[k])) + '</b></td></tr>'; }).join('') + '</table>' +
-            '<div style="margin-top:10px;display:flex;gap:6px"><button id="aiYaz">İrsaliye no ve tarihi Sefer Ekle formuna yaz</button><button id="aiKopya">Panoya kopyala</button></div>' + '<div id="aiIsle"></div>';
-          (function () {
-            var box = out.querySelector('#aiIsle');
-            var veh = irsFindVehicle(b.plaka), drv = irsFindDriver(b.sofor, veh), acc = irsFindFirmAcc(b.firma);
-            var td = irsFindDef([b.urun, b.notlar, b.firma].join(' '), veh);
-            var esc = function (x) { return escapeHtml(String(x == null ? '' : x)); };
-            var opt = function (list) { return list.map(function (x) { return '<option value="' + esc(x) + '"></option>'; }).join(''); };
-            box.innerHTML = '<hr style="margin:12px 0"><b>Sefer + firma carisine işle</b>' +
-              '<datalist id="aiDrvDl">' + opt(data.drivers.map(function (d) { return d.name; })) + '</datalist><datalist id="aiVehDl">' + opt(data.vehicles.map(function (v) { return v.name; })) + '</datalist>' +
-              '<datalist id="aiDefDl">' + opt(Array.from(new Set(data.tripDefs.map(function (t) { return t.name; })))) + '</datalist><datalist id="aiFirmDl">' + opt(data.accounts.filter(function (a) { return a.type !== 'sofor'; }).map(function (a) { return a.name; })) + '</datalist>' +
-              '<div style="display:grid;grid-template-columns:130px 1fr;gap:6px;margin-top:8px;align-items:center">' +
-              '<span>İrsaliye no</span><input id="aiIsNo" value="' + esc(b.numara) + '">' +
-              '<span>Tarih</span><input type="date" id="aiIsDate" value="' + (/^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : localDateStr()) + '">' +
-              '<span>Araç</span><input id="aiIsVeh" list="aiVehDl" value="' + esc(veh ? veh.name : '') + '" placeholder="okunan: ' + esc(b.plaka) + '">' +
-              '<span>Şoför</span><input id="aiIsDrv" list="aiDrvDl" value="' + esc(drv ? drv.name : '') + '" placeholder="okunan: ' + esc(b.sofor) + '">' +
-              '<span>Sefer tanımı</span><input id="aiIsDef" list="aiDefDl" value="' + esc(td ? td.name : '') + '">' +
-              '<span>Hakediş (şoför)</span><input type="number" step="0.01" id="aiIsPrice" value="' + (td && td.price > 0 ? td.price : '') + '">' +
-              '<span>Firma carisi</span><input id="aiIsFirm" list="aiFirmDl" value="' + esc(acc ? acc.name : '') + '" placeholder="okunan: ' + esc(b.firma) + '">' +
-              '<span>Firma tutarı</span><input type="number" step="0.01" id="aiIsAmt" value="' + (parseFloat(String(b.tutar || '').replace(/\./g, '').replace(',', '.')) || (td && td.price > 0 ? td.price : '')) + '" placeholder="boşsa firmaya yazılmaz"></div>' +
-              '<div style="margin-top:8px;color:#666;font-size:12px">Firma tutarı firma carisinde Borç sütununa (bizim alacağımız) yazılır. Yanlış eşleşen alanı düzeltip onaylayın.</div>' +
-              '<button id="aiIsBtn" class="primary-btn" style="margin-top:8px">✔ Onayla ve işle</button><div id="aiIsMsg" style="margin-top:8px;font-weight:600"></div>';
-            var g = function (i) { return box.querySelector('#' + i); };
-            g('aiIsDef').addEventListener('input', function () {
-              var t2 = data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value; });
-              if (t2 && t2.price > 0) { g('aiIsPrice').value = t2.price; g('aiIsAmt').value = t2.price; }
-            });
-            g('aiIsBtn').onclick = function () {
-              var no = g('aiIsNo').value.trim(), date = g('aiIsDate').value;
-              var v = data.vehicles.find(function (x) { return x.name === g('aiIsVeh').value; });
-              var d = data.drivers.find(function (x) { return x.name === g('aiIsDrv').value; });
-              var t = data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value && (!v || (x.category || 'tir') === (v.category || 'tir')); }) || data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value; });
-              var eksik = []; if (!no) eksik.push('irsaliye no'); if (!date) eksik.push('tarih'); if (!v) eksik.push('araç'); if (!d) eksik.push('şoför'); if (!t) eksik.push('sefer tanımı');
-              if (eksik.length) { alert('Eksik veya listede olmayan alan: ' + eksik.join(', ')); return; }
-              var fn = g('aiIsFirm').value.trim(), fa = fn ? data.accounts.find(function (a) { return a.type !== 'sofor' && a.name === fn; }) : null;
-              if (fn && !fa) { alert('Firma carisi listede yok: ' + fn); return; }
-              var amt = parseFloat(g('aiIsAmt').value) || 0;
-              if (amt > 0 && !fa) { alert('Firma tutarı girildi ama firma carisi seçilmedi.'); return; }
-              if (findIrsConflict(no, null, v.id)) { alert('Bu irsaliye no (' + no + ') bu araçta zaten kullanılmış. Sefer oluşturulmadı.'); return; }
-              if (!confirmIrsOtherVehicle(no, null, v.id, d.id, date)) return;
-              var pr = g('aiIsPrice').value === '' ? null : parseFloat(g('aiIsPrice').value);
-              var o = { no: no, date: date, driver: d, veh: v, td: t, price: pr, firmAccId: fa ? fa.id : null, firmAmount: amt };
-              var res = irsIsleCore(o); save(); try { renderTrips(); renderList(); } catch (e) {}
-              g('aiIsMsg').textContent = irsIsleMesaj(o, res); g('aiIsBtn').disabled = true;
-            };
-          })();
+            '<div style="margin-top:10px;display:flex;gap:6px"><button id="aiYaz">İrsaliye no ve tarihi Sefer Ekle formuna yaz</button><button id="aiKopya">Panoya kopyala</button></div>';
           out.querySelector('#aiKopya').onclick = function () { navigator.clipboard && navigator.clipboard.writeText(JSON.stringify(b, null, 1)); };
           out.querySelector('#aiYaz').onclick = function () {
             var no = document.getElementById('tripIrsaliyeNo'), dt = document.getElementById('tripDate');
@@ -12186,6 +11791,187 @@ document.getElementById('remList').addEventListener('click', e => {
     unsub = fs.onSnapshot(q, snap => snap.docChanges().forEach(c => { if (c.type !== 'removed') importDoc(c.doc); }),
       e => console.warn('whatsappGelen dinlenemedi', e));
   });
+})();
+</script>
+<script type="module">
+/* Gelen irsaliyeleri (fotoğraf/PDF + numara) Firestore ile cihazlar arası eşitler.
+   irsaliyeGelen/{id}  : üst bilgi (numara, ad, tarih, yapay zeka okuması...)
+   irsaliyeDosya/{id}~n: dosyanın base64 parçaları (parça başına ~450 KB; resimler gönderilmeden önce küçültülür) */
+(async function () {
+  const ADMIN = 'uysaltic@gmail.com';
+  const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  const META = 'irsaliyeGelen', DATA = 'irsaliyeDosya';
+  const CH = 600000, MAXB = 4500000, PEND_KEY = 'irs-cloud-del-pending';
+  let appM, fs, au;
+  try {
+    [appM, fs, au] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-firestore.js'), import(base + 'firebase-auth.js')]);
+  } catch (e) { console.warn('İrsaliye bulut eşitlemesi yüklenemedi', e); return; }
+  let app = null;
+  while (!app) { try { app = appM.getApp('cari'); } catch (e) { await new Promise(r => setTimeout(r, 3000)); } }
+  const auth = au.getAuth(app), db = fs.getFirestore(app);
+  const status = t => { try { window.irsSetCloudStatus(t); } catch (e) {} };
+  status('☁ Bulut girişi yok: dosyalar yalnızca bu tarayıcıda. Her cihazda görmek için bulut girişini açın.');
+
+  const encId = s => encodeURIComponent(String(s));
+  let active = false, ready = false, unsub = null, q = Promise.resolve(), queued = new Set(), reloadT = null;
+  const enqueue = fn => { q = q.then(fn).catch(e => console.warn('İrsaliye eşitleme', e)); return q; };
+  const reloadSoon = () => {
+    clearTimeout(reloadT);
+    reloadT = setTimeout(() => {
+      try {
+        const ov = document.getElementById('irsInboxOverlay');
+        if (ov && getComputedStyle(ov).display === 'flex') window.renderIrsInbox(); else window.irsReloadIdx();
+      } catch (e) {}
+    }, 400);
+  };
+  const getPend = () => { try { return JSON.parse(localStorage.getItem(PEND_KEY) || '[]') || []; } catch (e) { return []; } };
+  const setPend = a => { try { localStorage.setItem(PEND_KEY, JSON.stringify(a)); } catch (e) {} };
+
+  const toB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+  function fromB64(b64, type) {
+    const bin = atob(b64), n = bin.length, u8 = new Uint8Array(n);
+    for (let i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
+    return new Blob([u8], { type: type || 'application/octet-stream' });
+  }
+  async function shrink(b) {
+    if (!/^image\//i.test(b.type || '') || b.size < 350000) return b;
+    try {
+      const bmp = await createImageBitmap(b);
+      const sc = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * sc)); c.height = Math.max(1, Math.round(bmp.height * sc));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const out = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.78));
+      return out && out.size < b.size ? out : b;
+    } catch (e) { return b; }
+  }
+  const metaOf = (rec, upd) => ({ id: rec.id, name: rec.name || '', type: rec.type || '', sharedAt: rec.sharedAt || Date.now(), irsNo: rec.irsNo || '', aiNo: rec.aiNo || '', aiAuto: !!rec.aiAuto, aiFirma: rec.aiFirma || '', aiTarih: rec.aiTarih || '', updatedAt: upd });
+  const pick = x => ({ name: x.name || '', type: x.type || '', sharedAt: x.sharedAt || Date.now(), irsNo: x.irsNo || '', aiNo: x.aiNo || '', aiAuto: !!x.aiAuto, aiFirma: x.aiFirma || '', aiTarih: x.aiTarih || '' });
+
+  async function pushRec(id) {
+    if (!active) return;
+    const rec = await window.irsIdbGet(id);
+    if (!rec) return;
+    const e = encId(id), metaRef = fs.doc(db, META, e);
+    const upd = rec.updatedAt || rec.sharedAt || Date.now();
+    const meta = metaOf(rec, upd);
+    if (!rec.cloudSynced) {
+      if (!rec.blob) return;
+      const blob = await shrink(rec.blob);
+      if (blob.size > MAXB) {
+        if (!rec.cloudSkip) { rec.cloudSkip = true; await window.irsIdbPut(rec); status('⚠ ' + (rec.name || id) + ' çok büyük (4,5 MB üstü); buluta gönderilmedi, yalnızca bu tarayıcıda kalır.'); }
+        return;
+      }
+      const b64 = await toB64(blob), parts = [];
+      for (let i = 0; i < b64.length; i += CH) parts.push(b64.slice(i, i + CH));
+      meta.chunks = parts.length; meta.size = blob.size; meta.type = blob.type || rec.type || '';
+      const batch = fs.writeBatch(db);
+      parts.forEach((d, n) => batch.set(fs.doc(db, DATA, e + '~' + n), { id: id, n: n, d: d }));
+      batch.set(metaRef, meta);
+      await batch.commit();
+      const cur = await window.irsIdbGet(id);
+      if (cur) { cur.cloudSynced = true; cur.cloudChunks = parts.length; cur.cloudAt = Date.now(); if (!cur.updatedAt) cur.updatedAt = upd; await window.irsIdbPut(cur); }
+    } else {
+      meta.chunks = rec.cloudChunks || 0; meta.size = rec.blob ? rec.blob.size : 0;
+      await fs.setDoc(metaRef, meta);
+    }
+  }
+  function push(id) {
+    if (!active || queued.has(id)) return;
+    queued.add(id);
+    enqueue(async () => { queued.delete(id); await pushRec(id); });
+  }
+  function pushMissing(all) {
+    if (!active || !ready) return;
+    (all || []).forEach(r => { if (!r.cloudSynced && !r.cloudSkip && r.blob) push(r.id); });
+  }
+  async function delRemote(id, chunks) {
+    const e = encId(id), ref = fs.doc(db, META, e);
+    let n = chunks || 0;
+    try { const s = await fs.getDoc(ref); if (s.exists()) n = Math.max(n, s.data().chunks || 0); } catch (er) {}
+    const b = fs.writeBatch(db);
+    for (let i = 0; i < n; i++) b.delete(fs.doc(db, DATA, e + '~' + i));
+    b.delete(ref);
+    await b.commit();
+  }
+  function del(id, chunks) {
+    if (!active) { const p = getPend(); if (p.indexOf(id) < 0) { p.push(id); setPend(p); } return; }
+    enqueue(() => delRemote(id, chunks));
+  }
+
+  async function readBlob(e, n, type) {
+    const parts = [];
+    for (let i = 0; i < n; i++) {
+      const s = await fs.getDoc(fs.doc(db, DATA, e + '~' + i));
+      if (!s.exists()) return null;
+      parts.push(s.data().d || '');
+    }
+    return n ? fromB64(parts.join(''), type) : null;
+  }
+  // true: yerel depo değişti
+  async function applyDoc(d) {
+    const x = d.data(), id = x.id;
+    if (!id || getPend().indexOf(id) >= 0) return false;
+    const cur = await window.irsIdbGet(id);
+    if (cur) {
+      let ch = false;
+      if (!cur.cloudSynced) { cur.cloudSynced = true; cur.cloudChunks = x.chunks || 0; cur.cloudAt = Date.now(); ch = true; }
+      if ((x.updatedAt || 0) > (cur.updatedAt || 0)) { Object.assign(cur, pick(x), { updatedAt: x.updatedAt }); ch = true; }
+      else if ((cur.updatedAt || 0) > (x.updatedAt || 0)) push(id);   // yerel değişiklik daha yeni: buluta gönder
+      if (ch) await window.irsIdbPut(cur);
+      return ch;
+    }
+    const blob = await readBlob(d.id.split('~')[0], x.chunks || 0, x.type);
+    if (!blob) return false;
+    await window.irsIdbPut(Object.assign({ id: id, blob: blob, irsNo: '', updatedAt: x.updatedAt || 0, cloudSynced: true, cloudChunks: x.chunks || 0, cloudAt: Date.now() }, pick(x)));
+    return true;
+  }
+
+  function onSnap(snap) {
+    const docs = snap.docs.slice(), fromCache = snap.metadata.fromCache;
+    enqueue(async () => {
+      let changed = false;
+      for (const c of snap.docChanges()) {
+        if (c.type === 'removed') continue;
+        try { if (await applyDoc(c.doc)) changed = true; } catch (e) { console.warn('İrsaliye indirilemedi', c.doc.id, e); }
+      }
+      let becameReady = false;
+      if (!fromCache) {
+        const ids = new Set(docs.map(d => d.data().id));
+        const all = await window.irsInboxAll();
+        const synced = all.filter(r => r.cloudSynced);
+        const gone = synced.filter(r => !ids.has(r.id) && Date.now() - (r.cloudAt || 0) > 120000);
+        if (gone.length > 5 && gone.length > synced.length * 0.5) {
+          for (const r of gone) { r.cloudSynced = false; await window.irsIdbPut(r); }   // şüpheli toplu silme: yerel kopyaları koru, yeniden gönder
+        } else {
+          for (const r of gone) { await window.irsIdbDel(r.id); changed = true; }
+        }
+        if (!ready) { ready = true; becameReady = true; }
+        status('☁ Bulutla eşitli: ev, dükkân ve telefonda aynı liste görünür.');
+      }
+      if (changed || becameReady) reloadSoon();
+    });
+  }
+
+  au.onAuthStateChanged(auth, u => {
+    if (unsub) { unsub(); unsub = null; }
+    ready = false; active = false;
+    if (!u) { status('☁ Bulut girişi yok: dosyalar yalnızca bu tarayıcıda. Her cihazda görmek için bulut girişini açın.'); return; }
+    if (String(u.email || '').toLowerCase() !== ADMIN) { status('☁ Bulut eşitleme yalnızca yönetici hesabıyla çalışır.'); return; }
+    active = true;
+    status('☁ Bulutla eşitleniyor…');
+    getPend().forEach(id => { enqueue(() => delRemote(id, 0)); });
+    setPend([]);
+    unsub = fs.onSnapshot(fs.collection(db, META), onSnap, e => {
+      active = false;
+      status(e && e.code === 'permission-denied'
+        ? '☁ İzin yok: Firestore kurallarına irsaliyeGelen ve irsaliyeDosya koleksiyonları eklenmeli. Dosyalar şimdilik yalnızca bu tarayıcıda.'
+        : '☁ Bulut bağlantı hatası: ' + ((e && e.message) || e));
+    });
+  });
+
+  window.irsCloud = { push, pushMissing, del, get active() { return active; } };
+  try { window.irsReloadIdx(); } catch (e) {}
 })();
 </script>
 </body>
