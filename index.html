@@ -10003,23 +10003,14 @@ function irsIsleCore(o) {
     pageId: (typeof activeSeferPageId !== 'undefined' && activeSeferPageId && activeSeferPageId !== '__ALL__') ? activeSeferPageId : null, linkedTxId: null, firmTxId: null };
   upsertTripTx(trip);
   data.trips.push(trip);
-  let firmAcc = null;
-  if (o.firmAccId && o.firmAmount > 0) {
-    firmAcc = data.accounts.find(a => a.id === o.firmAccId) || null;
-    if (firmAcc) {
-      if (!data.transactions[firmAcc.id]) data.transactions[firmAcc.id] = [];
-      const tx = { id: 'tx_' + Date.now() + '_f', date: o.date, desc: 'İrs. No: ' + o.no + ' — ' + o.td.name, irsaliyeNo: o.no, vehiclePlate: o.veh.name, debit: o.firmAmount, credit: 0 };
-      data.transactions[firmAcc.id].push(tx);
-      trip.firmTxId = tx.id;
-    }
-  }
+  const firmAcc = null;
   return { trip, firmAcc };
 }
 function irsIsleMesaj(o, r) {
   const sAcc = o.driver.accountId ? data.accounts.find(a => a.id === o.driver.accountId) : null;
   return '✔ İrsaliye ' + o.no + ': ' + fmtDate(o.date) + ' — ' + o.driver.name + ' (' + o.veh.name + '), ' + o.td.name + ' seferi kaydedildi. ' +
-    (o.price !== null && sAcc ? fmt(o.price) + ' hakediş ' + sAcc.name + ' carisine, ' : 'Şoför carisine tutar yazılmadı, ') +
-    (r.firmAcc ? fmt(o.firmAmount) + ' ' + r.firmAcc.name + ' carisine (borç sütunu) işlendi.' : 'firma carisine hareket yazılmadı.');
+    (o.price !== null && sAcc ? fmt(o.price) + ' hakediş ' + sAcc.name + ' carisine yazıldı.' : 'Şoför carisine tutar yazılmadı.') +
+    '';
 }
 
 function irsPrefVeh(r) { const v = irsFindVehicle(r.aiPlaka); if (v) return v.name; const d = irsFindDriver(r.aiSofor, null); const dv = d && d.vehicleId ? data.vehicles.find(x => x.id === d.vehicleId) : null; return dv ? dv.name : ''; }
@@ -10034,7 +10025,26 @@ function irsDefByPlate(veh) {
   const c = data.tripDefs.filter(d => d.name === best);
   return (c.find(d => (d.category || 'tir') === (veh.category || 'tir')) || c[0]) || null;
 }
-function irsPrefDef(r) { const veh = irsFindVehicle(r.aiPlaka) || (irsPrefVeh(r) ? data.vehicles.find(v => v.name === irsPrefVeh(r)) : null); const t = irsDefByPlate(veh) || irsFindDef(r.aiUrun, veh); return t ? t.name : ''; }
+// Fişteki metne (varış yeri vb.) göre sefer tanımı: önce tanım adı metinde geçiyorsa, sonra ayırt edici kelime (ör. İĞDELİ) tek bir tanımda geçiyorsa. Eşleşme yoksa boş bırakılır (plaka geçmişine göre tahmin YAPILMAZ).
+function irsDefByText(metin, veh) {
+  const fold = x => String(x || '').toLocaleLowerCase('tr-TR').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u');
+  const words = new Set(fold(metin).split(/[^a-z0-9]+/).filter(w => w.length >= 3));
+  if (!words.size) return null;
+  const cat = veh ? (veh.category || 'tir') : null;   // plakadan araç kategorisi: tır / kırkayak
+  const pool = data.tripDefs.filter(d => !cat || (d.category || 'tir') === cat);
+  const generic = new Set(['sut', 'ltd', 'sti', 'san', 'tic', 'nakliye', 'koop', 'ltdsti']);
+  let best = [], bestScore = 0;
+  pool.forEach(d => {
+    const toks = fold(d.name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !generic.has(w));
+    if (!toks.length) return;
+    const hit = toks.filter(w => words.has(w)).length;
+    if (!hit) return;
+    const score = hit * 10 - (toks.length - hit);   // eşleşen kelime çok, artan kelime az olan kazanır
+    if (score > bestScore) { bestScore = score; best = [d]; } else if (score === bestScore) best.push(d);
+  });
+  return best.length === 1 ? best[0] : null;
+}
+function irsPrefDef(r) { const veh = irsFindVehicle(r.aiPlaka) || (irsPrefVeh(r) ? data.vehicles.find(v => v.name === irsPrefVeh(r)) : null); const t = irsDefByText(r.aiUrun, veh); return t ? t.name : ''; }
 // Yapay zeka ile bekleyen irsaliyeleri oku; net eşleşenleri cariye işle, kalanları forma öner olarak yaz
 let irsAiBusy = false;
 async function irsAiOkuIsle() {
@@ -10086,11 +10096,11 @@ async function irsAiOkuIsle() {
         const b = (j && j.belge) || {};
         const no = String(b.numara || '').trim();
         r.aiNo = no; r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
-        r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
+        r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar, b.firma].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
         let veh = irsFindVehicle(b.plaka);
         const drv = irsFindDriver(b.sofor, veh);
         if (!veh && drv && drv.vehicleId) veh = data.vehicles.find(v => v.id === drv.vehicleId) || null;
-        const td = irsFindDef(r.aiUrun, veh);
+        const td = irsDefByText(r.aiUrun, veh);
         const firmAcc = null;   // firma bilgisi artık okunmuyor
         const sorun = [];
         if (!b.emin) sorun.push('emin değil');
@@ -10103,8 +10113,7 @@ async function irsAiOkuIsle() {
           else if (irsNoOutsideBooklets(no)) sorun.push('no koçan aralığı dışında');
         }
         if (!sorun.length) {
-          const fa = firmAcc ? (r.aiTutar > 0 ? r.aiTutar : (td.price > 0 ? td.price : 0)) : 0;
-          const o = { no, date: r.aiTarih, driver: drv, veh, td, price: td.price > 0 ? td.price : null, firmAccId: firmAcc ? firmAcc.id : null, firmAmount: fa };
+          const o = { no, date: r.aiTarih, driver: drv, veh, td, price: td.price > 0 ? td.price : null };
           irsIsleCore(o);
           r.irsNo = no; r.aiAuto = true;
           await new Promise(res => setTimeout(res, 5));
@@ -10152,7 +10161,7 @@ async function irsAiFillForm(recs) {
       const j = await post(b64);
       const b = (j && j.belge) || {};
       r.aiNo = String(b.numara || '').trim(); r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
-      r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
+      r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar, b.firma].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
       r.aiRead = true;
       await irsInboxPut(r);
       ok++;
@@ -10198,7 +10207,6 @@ async function renderIrsInbox() {
   msgEl.textContent = irsInboxMsg;
   irsSetCloudStatus(window.irsCloudStatusText);
   document.getElementById('irsDrvDl').innerHTML = data.drivers.slice().sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(d => `<option value="${escapeHtml(d.name)}"></option>`).join('');
-  (function(){ let e = document.getElementById('irsFirmDl'); if (!e) { e = document.createElement('datalist'); e.id = 'irsFirmDl'; document.body.appendChild(e); } e.innerHTML = data.accounts.filter(a => a.type !== 'sofor').slice().sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(a => `<option value="${escapeHtml(a.name)}"></option>`).join(''); })();
   document.getElementById('irsVehDl').innerHTML = data.vehicles.map(v => `<option value="${escapeHtml(v.name)}"></option>`).join('');
   document.getElementById('irsDefDl').innerHTML = Array.from(new Set(data.tripDefs.map(t => t.name))).sort((a, b) => a.localeCompare(b, 'tr')).map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
   const when = ts => { const d = new Date(ts); return d.toLocaleDateString('tr-TR') + ' ' + d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }); };
@@ -10233,11 +10241,7 @@ async function renderIrsInbox() {
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="text" class="irsProcDef" data-id="${r.id}" list="irsDefDl" value="${escapeHtml(irsPrefDef(r))}" placeholder="Sefer tanımı..." autocomplete="off" style="flex:1; min-width:160px;" />
             <input type="number" class="irsProcPrice" data-id="${r.id}" value="${irsPrefDef(r) ? ((data.tripDefs.find(t => t.name === irsPrefDef(r)) || {}).price || '') : ''}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
-            <button type="button" class="irsProcBtn primary-btn" data-id="${r.id}">➕ Sefer + firma carisine işle</button>
-          </div>
-          <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-            <input type="text" class="irsProcFirm" data-id="${r.id}" list="irsFirmDl" value="" placeholder="Firma carisi..." autocomplete="off" style="flex:1; min-width:160px;" />
-            <input type="number" class="irsProcFirmAmt" data-id="${r.id}" value="" placeholder="Firma tutarı (boşsa firmaya yazılmaz)" step="0.01" style="flex:0 0 230px;" />
+            <button type="button" class="irsProcBtn primary-btn" data-id="${r.id}">➕ Sefere işle</button>
           </div>
         </div>
       </div>`).join('');
@@ -10322,7 +10326,7 @@ async function renderIrsInbox() {
   }));
   body.querySelectorAll('.irsProcDef').forEach(i => i.addEventListener('input', () => {
     const td = defFor(i.value, vehByName(q('irsProcVeh', i.dataset.id).value));
-    if (td) { q('irsProcPrice', i.dataset.id).value = td.price; q('irsProcFirmAmt', i.dataset.id).value = td.price; }
+    if (td) { q('irsProcPrice', i.dataset.id).value = td.price; }
   }));
   body.querySelectorAll('.irsProcBtn').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.id, r = byId(id); if (!r) return;
@@ -10348,12 +10352,7 @@ async function renderIrsInbox() {
     if (!confirmIrsOtherVehicle(no, null, veh.id, driver.id, date)) { noInp.focus(); return; }
     if (irsNoOutsideBooklets(no) && !confirm(IRS_NO_BOOKLET_MSG(no) + '\n\nYine de sefer olarak işlensin mi?')) return;
     const price = priceVal === '' ? null : parseFloat(priceVal);
-    const firmName = q('irsProcFirm', id).value.trim();
-    const firmAmt = parseFloat(q('irsProcFirmAmt', id).value) || 0;
-    const firmAcc = firmName ? data.accounts.find(a => a.type !== 'sofor' && a.name === firmName) : null;
-    if (firmName && !firmAcc) { alert('Firma carisi listede yok: ' + firmName); return; }
-    if (firmAmt > 0 && !firmAcc) { alert('Firma tutarı girildi ama firma carisi seçilmedi.'); return; }
-    const o = { no, date, driver, veh, td, price, firmAccId: firmAcc ? firmAcc.id : null, firmAmount: firmAmt };
+    const o = { no, date, driver, veh, td, price };
     const res = irsIsleCore(o);
     r.irsNo = no;
     await irsInboxPut(r);
@@ -10363,7 +10362,7 @@ async function renderIrsInbox() {
     await renderIrsInbox();
   }));
 
-  body.onkeydown = e => window.enterNextField(e, 'input.irsNoInput, input.irsProcDate, input.irsProcDrv, input.irsProcVeh, input.irsProcDef, input.irsProcPrice, input.irsProcFirm, input.irsProcFirmAmt', body);
+  body.onkeydown = e => window.enterNextField(e, 'input.irsNoInput, input.irsProcDate, input.irsProcDrv, input.irsProcVeh, input.irsProcDef, input.irsProcPrice', body);
   body.querySelectorAll('.irsReopenBtn').forEach(b => b.addEventListener('click', async () => {
     const r = byId(b.dataset.id); if (!r) return; r.irsNo = ''; await irsInboxPut(r); irsInboxMsg = ''; await renderIrsInbox();
   }));
@@ -12239,12 +12238,12 @@ document.getElementById('remList').addEventListener('click', e => {
             var box = out.querySelector('#aiIsle');
             box.addEventListener('keydown', function (e) { window.enterNextField(e, 'input', box); });
             var veh = irsFindVehicle(b.plaka), drv = irsFindDriver(b.sofor, veh), acc = null;   // firma okunmaz
-            var td = irsDefByPlate(veh) || irsFindDef([b.urun, b.notlar].join(' '), veh);
+            var td = irsDefByText([b.urun, b.notlar, b.firma].join(' '), veh);
             var esc = function (x) { return escapeHtml(String(x == null ? '' : x)); };
             var opt = function (list) { return list.map(function (x) { return '<option value="' + esc(x) + '"></option>'; }).join(''); };
-            box.innerHTML = '<hr style="margin:12px 0"><b>Sefer + firma carisine işle</b>' +
+            box.innerHTML = '<hr style="margin:12px 0"><b>Sefere işle</b>' +
               '<datalist id="aiDrvDl">' + opt(data.drivers.map(function (d) { return d.name; })) + '</datalist><datalist id="aiVehDl">' + opt(data.vehicles.map(function (v) { return v.name; })) + '</datalist>' +
-              '<datalist id="aiDefDl">' + opt(Array.from(new Set(data.tripDefs.map(function (t) { return t.name; })))) + '</datalist><datalist id="aiFirmDl">' + opt(data.accounts.filter(function (a) { return a.type !== 'sofor'; }).map(function (a) { return a.name; })) + '</datalist>' +
+              '<datalist id="aiDefDl">' + opt(Array.from(new Set(data.tripDefs.map(function (t) { return t.name; })))) + '</datalist>' +
               '<div style="display:grid;grid-template-columns:130px 1fr;gap:6px;margin-top:8px;align-items:center">' +
               '<span>İrsaliye no</span><input id="aiIsNo" value="' + esc(b.numara) + '">' +
               '<span>Tarih</span><input type="date" id="aiIsDate" value="' + (/^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : localDateStr()) + '">' +
@@ -12252,14 +12251,13 @@ document.getElementById('remList').addEventListener('click', e => {
               '<span>Şoför</span><input id="aiIsDrv" list="aiDrvDl" value="' + esc(drv ? drv.name : '') + '" placeholder="okunan: ' + esc(b.sofor) + '">' +
               '<span>Sefer tanımı</span><input id="aiIsDef" list="aiDefDl" value="' + esc(td ? td.name : '') + '">' +
               '<span>Hakediş (şoför)</span><input type="number" step="0.01" id="aiIsPrice" value="' + (td && td.price > 0 ? td.price : '') + '">' +
-              '<span>Firma carisi</span><input id="aiIsFirm" list="aiFirmDl" value="' + esc(acc ? acc.name : '') + '" placeholder="okunan: ' + esc(b.firma) + '">' +
-              '<span>Firma tutarı</span><input type="number" step="0.01" id="aiIsAmt" value="' + (parseFloat(String(b.tutar || '').replace(/\./g, '').replace(',', '.')) || (td && td.price > 0 ? td.price : '')) + '" placeholder="boşsa firmaya yazılmaz"></div>' +
-              '<div style="margin-top:8px;color:#666;font-size:12px">Firma tutarı firma carisinde Borç sütununa (bizim alacağımız) yazılır. Yanlış eşleşen alanı düzeltip onaylayın.</div>' +
+              '</div>' +
+              '<div style="margin-top:8px;color:#666;font-size:12px">Yanlış eşleşen alanı düzeltip onaylayın.</div>' +
               '<button id="aiIsBtn" class="primary-btn" style="margin-top:8px">✔ Onayla ve işle</button><div id="aiIsMsg" style="margin-top:8px;font-weight:600"></div>';
             var g = function (i) { return box.querySelector('#' + i); };
             g('aiIsDef').addEventListener('input', function () {
               var t2 = data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value; });
-              if (t2 && t2.price > 0) { g('aiIsPrice').value = t2.price; g('aiIsAmt').value = t2.price; }
+              if (t2 && t2.price > 0) { g('aiIsPrice').value = t2.price; }
             });
             g('aiIsBtn').onclick = function () {
               var no = g('aiIsNo').value.trim(), date = g('aiIsDate').value;
@@ -12268,14 +12266,10 @@ document.getElementById('remList').addEventListener('click', e => {
               var t = data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value && (!v || (x.category || 'tir') === (v.category || 'tir')); }) || data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value; });
               var eksik = []; if (!no) eksik.push('irsaliye no'); if (!date) eksik.push('tarih'); if (!v) eksik.push('araç'); if (!d) eksik.push('şoför'); if (!t) eksik.push('sefer tanımı');
               if (eksik.length) { alert('Eksik veya listede olmayan alan: ' + eksik.join(', ')); return; }
-              var fn = g('aiIsFirm').value.trim(), fa = fn ? data.accounts.find(function (a) { return a.type !== 'sofor' && a.name === fn; }) : null;
-              if (fn && !fa) { alert('Firma carisi listede yok: ' + fn); return; }
-              var amt = parseFloat(g('aiIsAmt').value) || 0;
-              if (amt > 0 && !fa) { alert('Firma tutarı girildi ama firma carisi seçilmedi.'); return; }
               if (findIrsConflict(no, null, v.id)) { alert('Bu irsaliye no (' + no + ') bu araçta zaten kullanılmış. Sefer oluşturulmadı.'); return; }
               if (!confirmIrsOtherVehicle(no, null, v.id, d.id, date)) return;
               var pr = g('aiIsPrice').value === '' ? null : parseFloat(g('aiIsPrice').value);
-              var o = { no: no, date: date, driver: d, veh: v, td: t, price: pr, firmAccId: fa ? fa.id : null, firmAmount: amt };
+              var o = { no: no, date: date, driver: d, veh: v, td: t, price: pr };
               var res = irsIsleCore(o); save(); try { renderTrips(); renderList(); } catch (e) {}
               g('aiIsMsg').textContent = irsIsleMesaj(o, res); g('aiIsBtn').disabled = true;
             };
