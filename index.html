@@ -10071,7 +10071,7 @@ async function irsAiOkuIsle() {
     if (!r.ok) { if (r.status === 401) { try { localStorage.removeItem('irs-ai-v1'); } catch (e) {} } throw new Error(j.error || ('Sunucu ' + r.status)); }
     return j;
   };
-  const kucult = file => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.85).split(',')[1]); }; img.onerror = () => rej(new Error('Resim açılamadı')); img.src = u; });
+  const kucult = file => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 2200 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.92).split(',')[1]); }; img.onerror = () => rej(new Error('Resim açılamadı')); img.src = u; });
   const all = await irsReloadIdx();
   const pending = all.filter(r => !r.irsNo).sort((a, b) => a.sharedAt - b.sharedAt);
   const imgs = pending.filter(r => !irsIsPdf(r));
@@ -10083,7 +10083,7 @@ async function irsAiOkuIsle() {
   try {
     // Yavaş kısım yapay zeka okuması: aynı anda 3 dosya okutulur; cariye işleme ise sırayla (mükerrer no kontrolü bozulmasın)
     const sem = (n => { let a = 0; const w = []; return async fn => { if (a >= n) await new Promise(res => w.push(res)); a++; try { return await fn(); } finally { a--; const x = w.shift(); if (x) x(); } }; })(3);
-    const jobs = imgs.map(r => sem(async () => { const b64 = await kucult(r.blob); return await aiCagri({ resim: b64, tip: 'image/jpeg' }); }).then(v => ({ v }), e => ({ e })));
+    const jobs = imgs.map(r => sem(async () => { const b64 = await kucult(r.blob); try { return await aiCagri({ resim: b64, tip: 'image/jpeg' }); } catch (e1) { if (e1 && /401|anahtar/i.test(String(e1.message))) throw e1; await new Promise(z => setTimeout(z, 1500)); return await aiCagri({ resim: b64, tip: 'image/jpeg' }); } }).then(v => ({ v }), e => ({ e })));
     for (let i = 0; i < imgs.length; i++) {
       const r = imgs[i];
       const t0 = Date.now();
@@ -10095,6 +10095,7 @@ async function irsAiOkuIsle() {
         const j = jr.v;
         const b = (j && j.belge) || {};
         const no = String(b.numara || '').trim();
+        r.aiErr = no ? '' : 'fişten numara okunamadı (' + (b.notlar || 'yanıtta numara yok') + ')';
         r.aiNo = no; r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
         r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar, b.firma].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
         let veh = irsFindVehicle(b.plaka);
@@ -10122,7 +10123,7 @@ async function irsAiOkuIsle() {
           sonuc.onerildi++; sonuc.notlar.push((no || r.name) + ': ' + sorun.join(', '));
         }
         await irsInboxPut(r);
-      } catch (e) { sonuc.hata++; sonuc.notlar.push(r.name + ': ' + (e.message || e)); }
+      } catch (e) { sonuc.hata++; sonuc.notlar.push(r.name + ': ' + (e.message || e)); try { r.aiErr = String(e.message || e); await irsInboxPut(r); } catch (e2) {} }
     }
     save();
     try { renderTrips(); renderList(); } catch (e) {}
@@ -10151,21 +10152,22 @@ async function irsAiFillForm(recs) {
     if (pc && pc.url && pc.key && window.planAiPost) post = b64 => window.planAiPost(pc, '/api/ai/belge', { resim: b64, tip: 'image/jpeg' });
   }
   if (!post) { alert('Yapay zeka adresi tanımlı değil. Önce "🤖 Yapay zekayla oku ve cariye işle" yanındaki ⚙ düğmesiyle adresi ve anahtarı girin.'); return; }
-  const resize = window.planResimKucult || (file => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.85).split(',')[1]); }; img.onerror = () => rej(new Error('Resim açılamadı')); img.src = u; }));
+  const resize = window.planResimKucult || (file => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 2200 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.92).split(',')[1]); }; img.onerror = () => rej(new Error('Resim açılamadı')); img.src = u; }));
   const stat = document.getElementById('irsAiStat');
   const num = v => parseFloat(String(v == null ? '' : v).replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
   let ok = 0, fail = 0, notes = [], done = 0;
   const one = async r => {
     try {
       const b64 = await resize(r.blob);
-      const j = await post(b64);
+      let j; try { j = await post(b64); } catch (e1) { await new Promise(z => setTimeout(z, 1500)); j = await post(b64); }
       const b = (j && j.belge) || {};
+      r.aiErr = String(b.numara || '').trim() ? '' : 'fişten numara okunamadı (' + (b.notlar || 'yanıtta numara yok') + ')';
       r.aiNo = String(b.numara || '').trim(); r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
       r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar, b.firma].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
       r.aiRead = true;
       await irsInboxPut(r);
       ok++;
-    } catch (e) { fail++; notes.push((r.name || r.id) + ': ' + (e.message || e)); }
+    } catch (e) { fail++; notes.push((r.name || r.id) + ': ' + (e.message || e)); try { r.aiErr = String(e.message || e); await irsInboxPut(r); } catch (e2) {} }
     done++; if (stat) stat.textContent = '🤖 Okunuyor ' + done + '/' + list.length + '...';
   };
   let i = 0;
@@ -10185,12 +10187,12 @@ window.enterNextField = function (e, selector, root) {
   e.preventDefault();
   const go = () => {
     if (el.list && el.value) {
-      const norm = x => String(x || '').toLocaleLowerCase('tr').replace(/\s+/g, '');
+      const norm = x => String(x || '').toLocaleLowerCase('tr').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u').replace(/\s+/g, '');
       const v = norm(el.value), opts = Array.from(el.list.options).map(o => o.value);
-      if (!opts.some(o => norm(o) === v)) {
+      if (!opts.some(o => o === el.value)) {
         const m = opts.filter(o => norm(o).includes(v));
-        const isDef = el.classList.contains('irsProcDef') || el.id === 'aiIsDef';
-        const pick = m.length === 1 ? m[0] : (isDef && m.length ? (m.find(o => norm(o).startsWith(v)) || m[0]) : null);
+        // Birden çok eşleşmede: yazdığınızla başlayan ilk seçenek, yoksa ilk eşleşen
+        const pick = m.length ? (m.find(o => norm(o).startsWith(v)) || m[0]) : null;
         if (pick) { el.value = pick; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
       }
     }
@@ -10226,6 +10228,7 @@ async function renderIrsInbox() {
         ${bigThumb(r)}
         <div style="flex:1; min-width:300px;">
           <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
+          ${r.aiErr ? `<div style="font-size:12px; color:#B42318; margin-top:4px;">⚠ Yapay zeka okuyamadı: ${escapeHtml(r.aiErr)}</div>` : ''}
           ${r.aiNo ? `<div style="font-size:12px; color:#A3660F; margin-top:4px;">🤖 Yapay zeka <b>${escapeHtml(r.aiNo)}</b> okudu ama emin değil, görselden kontrol edip kaydedin.</div>` : ''}
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="text" class="irsNoInput" data-id="${r.id}" value="${escapeHtml(r.aiNo || '')}" placeholder="İrsaliye no" inputmode="numeric" style="flex:1; min-width:120px;" />
@@ -12195,7 +12198,7 @@ document.getElementById('remList').addEventListener('click', e => {
   function resimKucult(file) {
     return new Promise(function (res, rej) {
       var img = new Image(), u = URL.createObjectURL(file);
-      img.onload = function () { var k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.85).split(',')[1]); };
+      img.onload = function () { var k = Math.min(1, 2200 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.92).split(',')[1]); };
       img.onerror = function () { rej(new Error('Resim açılamadı')); };
       img.src = u;
     });
