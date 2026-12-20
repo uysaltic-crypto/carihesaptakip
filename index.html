@@ -12208,7 +12208,7 @@ document.getElementById('remList').addEventListener('click', e => {
   if (!app) return;
   const auth = au.getAuth(app), db = fs.getFirestore(app);
   // Uygulama yapılandırmasında storageBucket yok; yeni ve eski bucket adlarını sırayla dene
-  const BUCKETS = ['gs://mazottakip-e3b29.firebasestorage.app', 'gs://mazottakip-e3b29.appspot.com'];
+  const BUCKETS = ['gs://mazottakip-e3b29.firebasestorage.app'];
   let goodBucket = null;
   async function getFileBlob(path) {
     const list = goodBucket ? [goodBucket] : BUCKETS;
