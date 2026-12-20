@@ -9936,7 +9936,7 @@ function ensureIrsInboxModal() {
   ov = document.createElement('div');
   ov.className = 'modal-overlay';
   ov.id = 'irsInboxOverlay';
-  ov.innerHTML = `<div class="modal-box" style="width:760px; max-width:96vw; max-height:90vh; overflow-y:auto;">
+  ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:92vh; overflow-y:auto;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
       <h3 style="margin:0;">📥 Gelen irsaliyeler</h3>
       <button type="button" id="irsInboxClose">Kapat</button>
@@ -10113,6 +10113,51 @@ async function irsAiOkuIsle() {
   await renderIrsInbox();
 }
 
+// Yapay zeka okumasını SADECE forma doldurur (sefer/cari işlemez); kullanıcı kontrol edip düzeltir
+async function irsAiFillForm(recs) {
+  const list = recs.filter(r => r && r.blob && !irsIsPdf(r));
+  if (!list.length) { irsInboxMsg = 'Okunacak fotoğraf yok.'; await renderIrsInbox(); return; }
+  let post = null;
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
+  if (c && c.url && c.key) {
+    post = async b64 => {
+      const r = await fetch(c.url + (c.url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ resim: b64, tip: 'image/jpeg' }) });
+      const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { throw new Error('Sunucu yanıtı okunamadı (' + r.status + ')'); }
+      if (!r.ok) throw new Error((j && (j.hata || j.error)) || ('Sunucu ' + r.status));
+      return j;
+    };
+  } else {
+    const pc = window.planCfg && window.planCfg();
+    if (pc && pc.url && pc.key && window.planAiPost) post = b64 => window.planAiPost(pc, '/api/ai/belge', { resim: b64, tip: 'image/jpeg' });
+  }
+  if (!post) { alert('Yapay zeka adresi tanımlı değil. Önce "🤖 Yapay zekayla oku ve cariye işle" yanındaki ⚙ düğmesiyle adresi ve anahtarı girin.'); return; }
+  const resize = window.planResimKucult || (file => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.85).split(',')[1]); }; img.onerror = () => rej(new Error('Resim açılamadı')); img.src = u; }));
+  const stat = document.getElementById('irsAiStat');
+  const num = v => parseFloat(String(v == null ? '' : v).replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
+  let ok = 0, fail = 0, notes = [], done = 0;
+  const one = async r => {
+    try {
+      const b64 = await resize(r.blob);
+      const j = await post(b64);
+      const b = (j && j.belge) || {};
+      r.aiNo = String(b.numara || '').trim(); r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
+      r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
+      r.aiRead = true;
+      await irsInboxPut(r);
+      ok++;
+    } catch (e) { fail++; notes.push((r.name || r.id) + ': ' + (e.message || e)); }
+    done++; if (stat) stat.textContent = '🤖 Okunuyor ' + done + '/' + list.length + '...';
+  };
+  let i = 0;
+  const worker = async () => { while (i < list.length) { const r = list[i++]; await one(r); } };
+  if (stat) stat.textContent = '🤖 Okunuyor 0/' + list.length + '...';
+  await Promise.all([worker(), worker(), worker()]);
+  if (stat) stat.textContent = '';
+  irsInboxMsg = '🤖 ' + ok + ' fotoğraf okundu, alanlar forma dolduruldu (işlenmedi). Lütfen kontrol edip düzeltin.' + (fail ? ' ' + fail + ' hata: ' + notes.slice(0, 3).join(' | ') : '');
+  await renderIrsInbox();
+}
+
 async function renderIrsInbox() {
   irsFreeUrls();
   const all = (await irsReloadIdx()).sort((a, b) => b.sharedAt - a.sharedAt);
@@ -10129,19 +10174,24 @@ async function renderIrsInbox() {
   const thumb = r => irsIsPdf(r)
     ? `<div class="irsThumb" data-id="${r.id}" style="width:84px; height:84px; flex:none; border-radius:8px; background:#F7F9FC; border:1px solid #D7DCE5; display:flex; align-items:center; justify-content:center; font-size:26px; cursor:pointer;">📄</div>`
     : `<img class="irsThumb" data-id="${r.id}" src="${irsUrl(r)}" alt="" style="width:84px; height:84px; flex:none; object-fit:cover; border-radius:8px; border:1px solid #D7DCE5; cursor:pointer;" />`;
+  const bigThumb = r => irsIsPdf(r)
+    ? `<div class="irsThumb" data-id="${r.id}" style="flex:0 0 120px; height:120px; border-radius:8px; background:#F7F9FC; border:1px solid #D7DCE5; display:flex; align-items:center; justify-content:center; font-size:40px; cursor:pointer;">📄</div>`
+    : `<div style="flex:0 0 46%; min-width:280px; position:sticky; top:0; align-self:flex-start;"><img class="irsThumb" data-id="${r.id}" src="${irsUrl(r)}" alt="" title="Tıklayınca tam ekran açılır" style="width:100%; max-height:78vh; object-fit:contain; background:#F1F3F7; border-radius:8px; border:1px solid #D7DCE5; cursor:zoom-in;" /></div>`;
   let html = '';
   if (!all.length) html = '<div class="empty">Henüz paylaşımdan gelen irsaliye yok.</div>';
   if (pending.length) {
-    html += `<p style="font-weight:600; margin:6px 0;">Numara bekleyenler (${pending.length})</p>` + pending.map(r => `
-      <div style="display:flex; gap:10px; padding:10px 0; border-bottom:1px solid #E7EAF0; align-items:center; flex-wrap:wrap;">
-        ${thumb(r)}
-        <div style="flex:1; min-width:180px;">
+    html += `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:6px 0;"><p style="font-weight:600; margin:0;">Numara bekleyenler (${pending.length})</p><span style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" id="irsAiFillAll" title="Tüm bekleyen fotoğrafları okuyup formu doldurur; sefer/cari işlemez">🤖 Hepsini oku (forma doldur)</button><button type="button" id="irsFuelGo" title="İşaretli fotoğrafları mazot fişi / km sayacı olarak oku">⛽ İşaretlileri mazot fişi olarak oku</button></span></div>` + pending.map(r => `
+      <div style="display:flex; gap:14px; padding:14px 0; border-bottom:2px solid #E7EAF0; align-items:flex-start; flex-wrap:wrap;">
+        ${bigThumb(r)}
+        <div style="flex:1; min-width:300px;">
           <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
           ${r.aiNo ? `<div style="font-size:12px; color:#A3660F; margin-top:4px;">🤖 Yapay zeka <b>${escapeHtml(r.aiNo)}</b> okudu ama emin değil, görselden kontrol edip kaydedin.</div>` : ''}
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="text" class="irsNoInput" data-id="${r.id}" value="${escapeHtml(r.aiNo || '')}" placeholder="İrsaliye no" inputmode="numeric" style="flex:1; min-width:120px;" />
             <button type="button" class="irsSaveBtn" data-id="${r.id}" title="Sadece numarayı kaydet, sefer oluşturma">Sadece no kaydet</button>
             <button type="button" class="irsDelBtn" data-id="${r.id}" style="color:#C43D33;">Sil</button>
+            ${irsIsPdf(r) ? '' : `<button type="button" class="irsAiOneBtn" data-id="${r.id}" title="Bu fotoğrafı yapay zekayla okuyup formu doldur">🤖 Oku</button>`}
+            ${irsIsPdf(r) ? '' : `<label style="display:flex; align-items:center; gap:4px; font-size:13px; white-space:nowrap;"><input type="checkbox" class="irsFuelChk" data-id="${r.id}" /> ⛽ Mazot fişi</label>`}
           </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="date" class="irsProcDate" data-id="${r.id}" value="${/^\d{4}-\d\d-\d\d$/.test(r.aiTarih || '') ? r.aiTarih : localDateStr()}" style="flex:0 0 140px;" />
@@ -10179,6 +10229,16 @@ async function renderIrsInbox() {
   const body = document.getElementById('irsInboxBody');
   body.innerHTML = html;
   const byId = id => all.find(r => r.id === id);
+  const fillAll = body.querySelector('#irsAiFillAll');
+  if (fillAll) fillAll.addEventListener('click', () => irsAiFillForm(pending));
+  body.querySelectorAll('.irsAiOneBtn').forEach(b => b.addEventListener('click', () => { b.disabled = true; b.textContent = '…'; irsAiFillForm([byId(b.dataset.id)]); }));
+  const fuelGo = body.querySelector('#irsFuelGo');
+  if (fuelGo) fuelGo.addEventListener('click', () => {
+    const sel = Array.from(body.querySelectorAll('.irsFuelChk:checked')).map(c => byId(c.dataset.id)).filter(Boolean);
+    if (!sel.length) { alert('Önce mazot fişi olan fotoğrafları "⛽ Mazot fişi" kutusuyla işaretleyin. Km sayacı fotoğrafı da işaretleyebilirsiniz.'); return; }
+    if (typeof window.fuelOcrFromInbox !== 'function') { alert('Mazot okuma özelliği yüklenemedi, sayfayı yenileyin.'); return; }
+    window.fuelOcrFromInbox(sel.map(r => ({ blob: r.blob, ts: r.sharedAt || 0, id: r.id })));
+  });
   body.querySelectorAll('.irsThumb').forEach(el => el.addEventListener('click', () => { const r = byId(el.dataset.id); if (r) showIrsFiles([r], r.irsNo ? 'İrsaliye No: ' + r.irsNo : r.name); }));
   const save = async id => {
     const inp = body.querySelector(`.irsNoInput[data-id="${id}"]`);
@@ -12476,16 +12536,25 @@ document.getElementById('remList').addEventListener('click', e => {
     o.innerHTML = '<div style="background:var(--card,#fff);color:var(--text,#222);border-radius:12px;padding:18px;max-width:1000px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.4);">' + html + '</div>';
   }
 
-  btn.addEventListener('click', function () {
+  function ensureCfg() {
     var c = window.planCfg && window.planCfg();
     if (!c || !c.url || !c.key) {
       if (window.planAyarla) window.planAyarla();
       c = window.planCfg && window.planCfg();
-      if (!c || !c.url || !c.key) return;
+      if (!c || !c.url || !c.key) return null;
     }
+    return c;
+  }
+  btn.addEventListener('click', function () {
+    if (!ensureCfg()) return;
     inp.value = '';
     inp.click();
   });
+  // Gelen irsaliyeler kutusundan: [{blob, ts, id}]
+  window.fuelOcrFromInbox = function (items) {
+    if (!ensureCfg()) return;
+    readAll(items);
+  };
   inp.addEventListener('change', function () {
     var files = Array.prototype.slice.call(inp.files || []);
     if (files.length) readAll(files);
@@ -12500,9 +12569,10 @@ document.getElementById('remList').addEventListener('click', e => {
     prog();
     function worker() {
       if (idx >= files.length) return Promise.resolve();
-      var f = files[idx++];
-      return one(f, c).then(function (r) { rows.push(r); }, function (e) {
-        rows.push({ file: f, thumb: '', vehicleName: '', vehicleId: '', date: '', amount: 0, liters: 0, km: 0, warn: ['Okunamadı: ' + ((e && e.message) || e)], err: true });
+      var it = files[idx++], f = it.blob || it;
+      function tag(r) { r.ts = it.ts || f.lastModified || 0; r.srcId = it.id || ''; r.srcName = f.name || it.id || ''; return r; }
+      return one(f, c).then(function (r) { rows.push(tag(r)); }, function (e) {
+        rows.push(tag({ file: f, thumb: '', vehicleName: '', vehicleId: '', date: '', amount: 0, liters: 0, km: 0, warn: ['Okunamadı: ' + ((e && e.message) || e)], err: true }));
       }).then(function () { done++; prog(); return worker(); });
     }
     Promise.all([worker(), worker(), worker()]).then(function () { pair(); review(); });
@@ -12537,13 +12607,13 @@ document.getElementById('remList').addEventListener('click', e => {
 
   // Sayaç fotoğraflarını, çekim sırasına göre kendinden önceki km'si boş fişe eşle
   function pair() {
-    rows.sort(function (a, b) { return ((a.file && a.file.lastModified) || 0) - ((b.file && b.file.lastModified) || 0) || String(a.file && a.file.name).localeCompare(String(b.file && b.file.name)); });
+    rows.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0) || String(a.srcName).localeCompare(String(b.srcName)); });
     var out = [];
     rows.forEach(function (r) {
       if (!r.isKm) { out.push(r); return; }
       var t = null;
       for (var i = out.length - 1; i >= 0; i--) { if (!out[i].isKm && !out[i].err && !out[i].km) { t = out[i]; break; } }
-      if (t) { t.km = r.kmVal; t.thumbKm = r.thumb; t.kmPaired = true; }
+      if (t) { t.km = r.kmVal; t.thumbKm = r.thumb; t.kmPaired = true; t.kmSrcId = r.srcId; }
       else { r.err = true; r.warn = ['Km fotoğrafı (' + r.kmVal + ') eşleşecek fiş bulunamadı']; out.push(r); }
     });
     rows = out;
@@ -12581,7 +12651,7 @@ document.getElementById('remList').addEventListener('click', e => {
   function review() {
     var dl = '<datalist id="foVehDl">' + (data.vehicles || []).map(function (v) { return '<option value="' + esc(v.name) + '">'; }).join('') + '</datalist>';
     var h = '<h3 style="margin:0 0 6px">Okunan fişleri kontrol edin</h3>' +
-      '<p style="font-size:13px;opacity:.75;margin:0 0 10px">Hatalı alanları düzeltin, istemediklerinizin işaretini kaldırın. Şoförlerin attığı km sayacı fotoğraflarını fişlerle birlikte seçebilirsiniz; çekim sırasına göre fişle eşleşir. Eşleşmeyenler için satırdaki 📷 ile sayaç fotoğrafı ekleyin veya km değerini elle yazın.</p>' + dl +
+      '<p style="font-size:13px;opacity:.75;margin:0 0 10px">Hatalı alanları düzeltin, istemediklerinizin işaretini kaldırın. Şoförlerin attığı km sayacı fotoğraflarını fişlerle birlikte seçebilirsiniz. Eklenen fişlerin fotoğrafları gelen kutusundan kaldırılır; çekim sırasına göre fişle eşleşir. Eşleşmeyenler için satırdaki 📷 ile sayaç fotoğrafı ekleyin veya km değerini elle yazın.</p>' + dl +
       '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>' +
       ['', 'Fiş', 'Araç', 'Tarih', 'TL', 'Litre', 'Km', 'Durum'].map(function (t) { return '<th style="text-align:left;padding:4px 6px;border-bottom:1px solid #8884">' + t + '</th>'; }).join('') +
       '</tr></thead><tbody>';
@@ -12644,6 +12714,14 @@ document.getElementById('remList').addEventListener('click', e => {
         data.fuelLogs.push({ id: 'fl_' + ts + '_' + (added++), vehicleId: r.vehicleId, date: r.date, amount: r.amount, liters: r.liters, km: r.km || 0, source: 'fis-ai' });
       });
       if (added) {
+        var del = [];
+        rows.forEach(function (r) { if (r.sel && valid(r) && r.srcId) { del.push(r.srcId); if (r.kmSrcId) del.push(r.kmSrcId); } });
+        if (del.length && typeof irsInboxDel === 'function') {
+          Promise.all(del.map(function (id) { return irsInboxDel(id).catch(function () {}); })).then(function () {
+            try { if (typeof irsReloadIdx === 'function') irsReloadIdx(); } catch (e) {}
+            try { var ov = document.getElementById('irsInboxOverlay'); if (ov && getComputedStyle(ov).display === 'flex') renderIrsInbox(); } catch (e) {}
+          });
+        }
         save();
         try { renderFuelLogs(); } catch (e) {}
         try { renderVehicles(); } catch (e) {}
