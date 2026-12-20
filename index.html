@@ -10189,7 +10189,9 @@ window.enterNextField = function (e, selector, root) {
       const v = norm(el.value), opts = Array.from(el.list.options).map(o => o.value);
       if (!opts.some(o => norm(o) === v)) {
         const m = opts.filter(o => norm(o).includes(v));
-        if (m.length === 1) { el.value = m[0]; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+        const isDef = el.classList.contains('irsProcDef') || el.id === 'aiIsDef';
+        const pick = m.length === 1 ? m[0] : (isDef && m.length ? (m.find(o => norm(o).startsWith(v)) || m[0]) : null);
+        if (pick) { el.value = pick; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
       }
     }
     const all = Array.from((root || document).querySelectorAll(selector)).filter(x => !x.disabled && x.offsetParent !== null);
@@ -10240,7 +10242,7 @@ async function renderIrsInbox() {
           </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="text" class="irsProcDef" data-id="${r.id}" list="irsDefDl" value="${escapeHtml(irsPrefDef(r))}" placeholder="Sefer tanımı..." autocomplete="off" style="flex:1; min-width:160px;" />
-            <input type="number" class="irsProcPrice" data-id="${r.id}" value="${irsPrefDef(r) ? ((data.tripDefs.find(t => t.name === irsPrefDef(r)) || {}).price || '') : ''}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
+            <input type="number" class="irsProcPrice" data-id="${r.id}" value="${(function(){ const n = irsPrefDef(r); if (!n) return ''; const v = irsFindVehicle(r.aiPlaka) || data.vehicles.find(x => x.name === irsPrefVeh(r)); let c = data.tripDefs.filter(t => t.name === n); const k = v ? c.filter(t => (t.category || 'tir') === (v.category || 'tir')) : []; if (k.length) c = k; return (c[0] || {}).price || ''; })()}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
             <button type="button" class="irsProcBtn primary-btn" data-id="${r.id}">➕ Sefere işle</button>
           </div>
         </div>
@@ -10316,9 +10318,18 @@ async function renderIrsInbox() {
   const vehByName = n => data.vehicles.find(v => v.name === n);
   const defFor = (name, veh) => {
     let c = data.tripDefs.filter(x => x.name === name);
-    if (veh && c.length > 1) c = c.filter(x => x.category === (veh.category || 'tir'));
+    if (veh && c.length > 1) { const k = c.filter(x => (x.category || 'tir') === (veh.category || 'tir')); if (k.length) c = k; }
     return c[0] || null;
   };
+  // Sefer tanımı listesi: satırdaki aracın kategorisine (tır / kırkayak) göre süzülür
+  const fillDefList = id => {
+    const veh = vehByName(q('irsProcVeh', id).value), dl = document.getElementById('irsDefDl'); if (!dl) return;
+    const list = data.tripDefs.filter(t => !veh || (t.category || 'tir') === (veh.category || 'tir'));
+    dl.innerHTML = Array.from(new Set(list.map(t => t.name))).sort((a, b) => a.localeCompare(b, 'tr')).map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+  };
+  const syncPrice = id => { const td = defFor(q('irsProcDef', id).value, vehByName(q('irsProcVeh', id).value)); if (td) q('irsProcPrice', id).value = td.price; };
+  body.querySelectorAll('.irsProcDef').forEach(i => { i.addEventListener('focus', () => fillDefList(i.dataset.id)); i.addEventListener('mousedown', () => fillDefList(i.dataset.id)); });
+  body.querySelectorAll('.irsProcVeh').forEach(i => i.addEventListener('input', () => syncPrice(i.dataset.id)));
   body.querySelectorAll('.irsProcDrv').forEach(i => i.addEventListener('input', () => {
     const d = data.drivers.find(x => x.name === i.value);
     const vi = q('irsProcVeh', i.dataset.id);
@@ -12256,7 +12267,8 @@ document.getElementById('remList').addEventListener('click', e => {
               '<button id="aiIsBtn" class="primary-btn" style="margin-top:8px">✔ Onayla ve işle</button><div id="aiIsMsg" style="margin-top:8px;font-weight:600"></div>';
             var g = function (i) { return box.querySelector('#' + i); };
             g('aiIsDef').addEventListener('input', function () {
-              var t2 = data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value; });
+              var vv = data.vehicles.find(function (x) { return x.name === g('aiIsVeh').value; });
+              var t2 = data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value && (!vv || (x.category || 'tir') === (vv.category || 'tir')); }) || data.tripDefs.find(function (x) { return x.name === g('aiIsDef').value; });
               if (t2 && t2.price > 0) { g('aiIsPrice').value = t2.price; }
             });
             g('aiIsBtn').onclick = function () {
