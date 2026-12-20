@@ -9867,7 +9867,7 @@ async function irsReloadIdx() {
   all.forEach(r => { if (r.irsNo) { const k = irsNorm(r.irsNo); if (!idx.has(k)) idx.set(k, []); idx.get(k).push(r.id); } });
   window.irsFileIdx = idx;
   try { if (window.irsCloud) window.irsCloud.pushMissing(all); } catch (e) {}
-  irsInboxPendingCount = all.filter(r => !r.irsNo).length;
+  irsInboxPendingCount = all.filter(r => !r.irsNo && !r.processed).length;
   updateSharedIrsBanner();
   const btn = document.getElementById('openIrsInboxBtn');
   if (btn) btn.textContent = '📥 Gelen irsaliyeler' + (irsInboxPendingCount ? ' (' + irsInboxPendingCount + ')' : '');
@@ -10161,7 +10161,7 @@ async function irsAiFillForm(recs) {
 async function renderIrsInbox() {
   irsFreeUrls();
   const all = (await irsReloadIdx()).sort((a, b) => b.sharedAt - a.sharedAt);
-  const pending = all.filter(r => !r.irsNo), done = all.filter(r => r.irsNo);
+  const pending = all.filter(r => !r.irsNo && !r.processed), done = all.filter(r => r.irsNo), proc = all.filter(r => !r.irsNo && r.processed);
   const msgEl = document.getElementById('irsInboxMsg');
   msgEl.style.display = irsInboxMsg ? 'block' : 'none';
   msgEl.textContent = irsInboxMsg;
@@ -10190,6 +10190,7 @@ async function renderIrsInbox() {
             <input type="text" class="irsNoInput" data-id="${r.id}" value="${escapeHtml(r.aiNo || '')}" placeholder="İrsaliye no" inputmode="numeric" style="flex:1; min-width:120px;" />
             <button type="button" class="irsSaveBtn" data-id="${r.id}" title="Sadece numarayı kaydet, sefer oluşturma">Sadece no kaydet</button>
             <button type="button" class="irsDelBtn" data-id="${r.id}" style="color:#C43D33;">Sil</button>
+            <button type="button" class="irsMarkBtn" data-id="${r.id}" data-t="irsaliye" title="Bu belgeyi işlendi olarak işaretle (listeden kalkar, İşlenenler bölümüne gider)">✔ İşlendi</button>
             ${irsIsPdf(r) ? '' : `<button type="button" class="irsAiOneBtn" data-id="${r.id}" title="Bu fotoğrafı yapay zekayla okuyup formu doldur">🤖 Oku</button>`}
             ${irsIsPdf(r) ? '' : `<label style="display:flex; align-items:center; gap:4px; font-size:13px; white-space:nowrap;"><input type="checkbox" class="irsFuelChk" data-id="${r.id}" /> ⛽ Mazot fişi</label>`}
           </div>
@@ -10219,16 +10220,38 @@ async function renderIrsInbox() {
           <div><b>İrs. No: ${escapeHtml(r.irsNo)}</b>${r.aiAuto && r.irsNo === r.aiNo ? ' <span title="Numarayı yapay zeka okudu; yanlışsa Numarayı değiştir" style="font-size:12px;">🤖</span>' : ''} <span style="font-size:12px; color:${n ? '#1D8A5B' : '#A3660F'};">${n ? '✔ ' + n + ' sefere bağlı' : '⏳ sefer bekleniyor'}</span></div>
           <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
           <div style="display:flex; gap:6px; margin-top:6px;">
+            ${r.processed ? '<span style="font-size:12px; color:#1D8A5B; align-self:center;">✔ İşlendi</span>' : ''}
             <button type="button" class="irsReopenBtn" data-id="${r.id}">Numarayı değiştir</button>
+            <button type="button" class="irsMarkBtn" data-id="${r.id}" data-t="${r.processed ? '' : 'irsaliye'}">${r.processed ? 'İşlendi işaretini kaldır' : '✔ İşlendi'}</button>
             <button type="button" class="irsDelBtn" data-id="${r.id}" style="color:#C43D33;">Sil</button>
           </div>
         </div>
       </div>`;
     }).join('');
   }
+  if (proc.length) {
+    html += `<details style="margin-top:14px;"><summary style="font-weight:600; cursor:pointer;">İşlenenler (${proc.length})</summary>` + proc.map(r => `
+      <div style="display:flex; gap:10px; padding:8px 0; border-bottom:1px solid #E7EAF0; align-items:center; flex-wrap:wrap;">
+        ${thumb(r)}
+        <div style="flex:1; min-width:180px;">
+          <div><b style="color:#1D8A5B;">${r.processed === 'mazot' ? '⛽ Mazot fişi işlendi' : '✔ İşlendi'}</b></div>
+          <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
+          <div style="display:flex; gap:6px; margin-top:6px;">
+            <button type="button" class="irsMarkBtn" data-id="${r.id}" data-t="">Geri al (bekleyenlere)</button>
+            <button type="button" class="irsDelBtn" data-id="${r.id}" style="color:#C43D33;">Sil</button>
+          </div>
+        </div>
+      </div>`).join('') + '</details>';
+  }
   const body = document.getElementById('irsInboxBody');
   body.innerHTML = html;
   const byId = id => all.find(r => r.id === id);
+  body.querySelectorAll('.irsMarkBtn').forEach(b => b.addEventListener('click', async () => {
+    const r = byId(b.dataset.id); if (!r) return;
+    r.processed = b.dataset.t || '';
+    await irsInboxPut(r);
+    await renderIrsInbox();
+  }));
   const fillAll = body.querySelector('#irsAiFillAll');
   if (fillAll) fillAll.addEventListener('click', () => irsAiFillForm(pending));
   body.querySelectorAll('.irsAiOneBtn').forEach(b => b.addEventListener('click', () => { b.disabled = true; b.textContent = '…'; irsAiFillForm([byId(b.dataset.id)]); }));
@@ -12361,8 +12384,8 @@ document.getElementById('remList').addEventListener('click', e => {
       return out && out.size < b.size ? out : b;
     } catch (e) { return b; }
   }
-  const metaOf = (rec, upd) => ({ id: rec.id, name: rec.name || '', type: rec.type || '', sharedAt: rec.sharedAt || Date.now(), irsNo: rec.irsNo || '', aiNo: rec.aiNo || '', aiAuto: !!rec.aiAuto, aiFirma: rec.aiFirma || '', aiTarih: rec.aiTarih || '', aiPlaka: rec.aiPlaka || '', aiSofor: rec.aiSofor || '', aiUrun: rec.aiUrun || '', aiTutar: Number(rec.aiTutar) || 0, updatedAt: upd });
-  const pick = x => ({ name: x.name || '', type: x.type || '', sharedAt: x.sharedAt || Date.now(), irsNo: x.irsNo || '', aiNo: x.aiNo || '', aiAuto: !!x.aiAuto, aiFirma: x.aiFirma || '', aiTarih: x.aiTarih || '', aiPlaka: x.aiPlaka || '', aiSofor: x.aiSofor || '', aiUrun: x.aiUrun || '', aiTutar: Number(x.aiTutar) || 0 });
+  const metaOf = (rec, upd) => ({ id: rec.id, name: rec.name || '', type: rec.type || '', sharedAt: rec.sharedAt || Date.now(), irsNo: rec.irsNo || '', aiNo: rec.aiNo || '', aiAuto: !!rec.aiAuto, aiFirma: rec.aiFirma || '', aiTarih: rec.aiTarih || '', aiPlaka: rec.aiPlaka || '', aiSofor: rec.aiSofor || '', aiUrun: rec.aiUrun || '', aiTutar: Number(rec.aiTutar) || 0, processed: rec.processed || '', updatedAt: upd });
+  const pick = x => ({ name: x.name || '', type: x.type || '', sharedAt: x.sharedAt || Date.now(), irsNo: x.irsNo || '', aiNo: x.aiNo || '', aiAuto: !!x.aiAuto, aiFirma: x.aiFirma || '', aiTarih: x.aiTarih || '', aiPlaka: x.aiPlaka || '', aiSofor: x.aiSofor || '', aiUrun: x.aiUrun || '', aiTutar: Number(x.aiTutar) || 0, processed: x.processed || '' });
 
   async function pushRec(id) {
     if (!active) return;
@@ -12517,8 +12540,36 @@ document.getElementById('remList').addEventListener('click', e => {
     var n = parseFloat(s);
     return isFinite(n) ? n : 0;
   }
+  // "50+30,5+12" gibi yazımı toplar
+  function calc(t) {
+    var parts = String(t == null ? '' : t).split('+'), sum = 0;
+    parts.forEach(function (x) { sum += trNum(x); });
+    return Math.round(sum * 100) / 100;
+  }
+  function fmtN(n) { return n ? String(Math.round(n * 100) / 100) : ''; }
   var FUEL_RE = /motorin|benzin|mazot|akaryak|dizel|diesel|lpg|euro|eurodiesel|ultra|optimum|v-?power/i;
   var rows = [];
+
+  // Önce irsaliye okumada çalışan adres (irs-ai-v1), olmazsa planlama sunucusu
+  function irsCfg() { try { var c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); return (c && c.url && c.key) ? c : null; } catch (e) { return null; } }
+  function postIrs(c, b64) {
+    return fetch(c.url + (c.url.indexOf('?') >= 0 ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ resim: b64, tip: 'image/jpeg' }) })
+      .then(function (r) { return r.text().then(function (t) { var j; try { j = JSON.parse(t); } catch (e) { throw new Error('Sunucu yanıtı okunamadı (' + r.status + ')'); } if (!r.ok) throw new Error((j && (j.hata || j.error)) || ('Sunucu ' + r.status)); return j; }); });
+  }
+  function aiRead(b64) {
+    var ic = irsCfg(), pc = window.planCfg && window.planCfg();
+    var tries = [];
+    if (ic) tries.push(function () { return postIrs(ic, b64); });
+    if (pc && pc.url && pc.key) tries.push(function () { return window.planAiPost(pc, '/api/ai/belge', { resim: b64, tip: 'image/jpeg' }); });
+    if (!tries.length) return Promise.reject(new Error('Yapay zeka adresi tanımlı değil'));
+    var errs = [];
+    function next(i) {
+      if (i >= tries.length) return Promise.reject(new Error(errs.join(' / ')));
+      return tries[i]().catch(function (e) { errs.push((e && e.message) || String(e)); return next(i + 1); });
+    }
+    return next(0);
+  }
+  function haveAi() { return !!(irsCfg() || (window.planCfg && (function () { var c = window.planCfg(); return c && c.url && c.key; })())); }
 
   function overlay() {
     var o = document.getElementById('fuelOcrOverlay');
@@ -12537,6 +12588,7 @@ document.getElementById('remList').addEventListener('click', e => {
   }
 
   function ensureCfg() {
+    if (irsCfg()) return true;
     var c = window.planCfg && window.planCfg();
     if (!c || !c.url || !c.key) {
       if (window.planAyarla) window.planAyarla();
@@ -12570,7 +12622,7 @@ document.getElementById('remList').addEventListener('click', e => {
     function worker() {
       if (idx >= files.length) return Promise.resolve();
       var it = files[idx++], f = it.blob || it;
-      function tag(r) { r.ts = it.ts || f.lastModified || 0; r.srcId = it.id || ''; r.srcName = f.name || it.id || ''; return r; }
+      function tag(r) { r.ts = it.ts || f.lastModified || 0; r.srcId = it.id || ''; r.srcName = f.name || it.id || ''; r.extraIds = []; return r; }
       return one(f, c).then(function (r) { rows.push(tag(r)); }, function (e) {
         rows.push(tag({ file: f, thumb: '', vehicleName: '', vehicleId: '', date: '', amount: 0, liters: 0, km: 0, warn: ['Okunamadı: ' + ((e && e.message) || e)], err: true }));
       }).then(function () { done++; prog(); return worker(); });
@@ -12580,7 +12632,7 @@ document.getElementById('remList').addEventListener('click', e => {
 
   function one(file, c) {
     return window.planResimKucult(file).then(function (b64) {
-      return window.planAiPost(c, '/api/ai/belge', { resim: b64, tip: 'image/jpeg' }).then(function (res) {
+      return aiRead(b64).then(function (res) {
         var b = (res && res.belge) || {};
         var r = { file: file, thumb: 'data:image/jpeg;base64,' + b64, warn: [] };
         r.liters = trNum(b.miktar);
@@ -12651,9 +12703,9 @@ document.getElementById('remList').addEventListener('click', e => {
   function review() {
     var dl = '<datalist id="foVehDl">' + (data.vehicles || []).map(function (v) { return '<option value="' + esc(v.name) + '">'; }).join('') + '</datalist>';
     var h = '<h3 style="margin:0 0 6px">Okunan fişleri kontrol edin</h3>' +
-      '<p style="font-size:13px;opacity:.75;margin:0 0 10px">Hatalı alanları düzeltin, istemediklerinizin işaretini kaldırın. Şoförlerin attığı km sayacı fotoğraflarını fişlerle birlikte seçebilirsiniz. Eklenen fişlerin fotoğrafları gelen kutusundan kaldırılır; çekim sırasına göre fişle eşleşir. Eşleşmeyenler için satırdaki 📷 ile sayaç fotoğrafı ekleyin veya km değerini elle yazın.</p>' + dl +
+      '<p style="font-size:13px;opacity:.75;margin:0 0 10px">Hatalı alanları düzeltin, istemediklerinizin işaretini kaldırın. <b>Litre</b> ve <b>Toplam TL</b> kutularına <b>50+30,5</b> gibi yazarsanız toplanır (aynı gün birden fazla fiş için). Litre fiyatı otomatik hesaplanır; siz değiştirirseniz toplam TL güncellenir. Şoförlerin attığı km sayacı fotoğraflarını fişlerle birlikte seçebilirsiniz. Eklenen fişlerin fotoğrafları gelen kutusunda "İşlenenler" bölümüne taşınır; çekim sırasına göre fişle eşleşir. Eşleşmeyenler için satırdaki 📷 ile sayaç fotoğrafı ekleyin veya km değerini elle yazın.</p>' + dl +
       '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>' +
-      ['', 'Fiş', 'Araç', 'Tarih', 'TL', 'Litre', 'Km', 'Durum'].map(function (t) { return '<th style="text-align:left;padding:4px 6px;border-bottom:1px solid #8884">' + t + '</th>'; }).join('') +
+      ['', 'Fiş', 'Araç', 'Tarih', 'Litre', 'Litre fiyatı (TL)', 'Toplam TL', 'Km', 'Durum'].map(function (t) { return '<th style="text-align:left;padding:4px 6px;border-bottom:1px solid #8884">' + t + '</th>'; }).join('') +
       '</tr></thead><tbody>';
     rows.forEach(function (r, i) {
       var w = warnings(r), ok = valid(r) && !r.notFuel && !dupOf(r);
@@ -12664,23 +12716,35 @@ document.getElementById('remList').addEventListener('click', e => {
         '<td style="' + st + '">' + (r.thumb ? '<img src="' + r.thumb + '" style="width:44px;height:44px;object-fit:cover;border-radius:4px;cursor:zoom-in" onclick="window.open(this.src)">' : '') + '</td>' +
         '<td style="' + st + '"><input class="fo-veh" list="foVehDl" value="' + esc(r.vehicleName) + '" style="width:120px"></td>' +
         '<td style="' + st + '"><input class="fo-date" type="date" value="' + esc(r.date) + '"></td>' +
-        '<td style="' + st + '"><input class="fo-amt" type="number" step="0.01" value="' + (r.amount || '') + '" style="width:90px"></td>' +
-        '<td style="' + st + '"><input class="fo-lit" type="number" step="0.01" value="' + (r.liters || '') + '" style="width:80px"></td>' +
+        '<td style="' + st + '"><input class="fo-lit" type="text" inputmode="decimal" value="' + esc(r.litTxt != null ? r.litTxt : fmtN(r.liters)) + '" placeholder="50+30" style="width:110px"><div class="fo-lsum" style="font-size:11px;opacity:.7"></div></td>' +
+        '<td style="' + st + '"><input class="fo-price" type="text" inputmode="decimal" value="' + (r.liters > 0 && r.amount > 0 ? fmtN(r.amount / r.liters) : '') + '" style="width:80px"></td>' +
+        '<td style="' + st + '"><input class="fo-amt" type="text" inputmode="decimal" value="' + esc(r.amtTxt != null ? r.amtTxt : fmtN(r.amount)) + '" placeholder="1500+900" style="width:110px"><div class="fo-asum" style="font-size:11px;opacity:.7"></div></td>' +
         '<td style="' + st + '"><input class="fo-km" type="number" value="' + (r.km || '') + '" style="width:90px">' + (r.err ? '' : ' <button type="button" class="fo-kmbtn" title="Sayaç fotoğrafından oku">📷</button>') + (r.kmPaired ? ' <img src="' + r.thumbKm + '" style="width:28px;height:28px;object-fit:cover;border-radius:3px;vertical-align:middle;cursor:zoom-in" onclick="window.open(this.src)">' : '') + '</td>' +
         '<td class="fo-st" style="' + st + 'color:' + (w.length ? '#c62828' : '#2e7d32') + '">' + (w.length ? esc(w.join(' · ')) : '✓ Tamam') + '</td></tr>';
     });
     h += '</tbody></table></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">' +
-      '<button id="foCancel">Vazgeç</button><button id="foAdd" style="font-weight:600">İşaretlileri yakıt girişine ekle</button></div>';
+      '<button id="foMerge" title="Aynı araç ve aynı tarihli işaretli satırları tek satırda toplar">➕ Aynı araç + tarihi birleştir</button><span style="flex:1"></span><button id="foCancel">Vazgeç</button><button id="foAdd" style="font-weight:600">İşaretlileri yakıt girişine ekle</button></div>';
     box(h);
     var o = document.getElementById('fuelOcrOverlay');
-    function sync(tr) {
+    function sync(tr, src) {
       var r = rows[+tr.getAttribute('data-i')];
       var name = tr.querySelector('.fo-veh').value.trim();
       var v = (data.vehicles || []).find(function (x) { return x.name === name; }) || (typeof irsFindVehicle === 'function' ? irsFindVehicle(name) : null);
       r.vehicleId = v ? v.id : ''; r.vehicleName = name;
       r.date = tr.querySelector('.fo-date').value;
-      r.amount = trNum(tr.querySelector('.fo-amt').value);
-      r.liters = trNum(tr.querySelector('.fo-lit').value);
+      var litEl = tr.querySelector('.fo-lit'), amtEl = tr.querySelector('.fo-amt'), prEl = tr.querySelector('.fo-price');
+      r.litTxt = litEl.value; r.amtTxt = amtEl.value;
+      r.liters = calc(litEl.value);
+      if (src === 'price') {
+        var pr = trNum(prEl.value);
+        if (pr > 0 && r.liters > 0) { r.amount = Math.round(r.liters * pr * 100) / 100; amtEl.value = fmtN(r.amount); r.amtTxt = amtEl.value; }
+        else r.amount = calc(amtEl.value);
+      } else {
+        r.amount = calc(amtEl.value);
+        if (src !== 'init' || !prEl.value) prEl.value = (r.liters > 0 && r.amount > 0) ? fmtN(r.amount / r.liters) : '';
+      }
+      tr.querySelector('.fo-lsum').textContent = String(litEl.value).indexOf('+') >= 0 ? '= ' + fmtN(r.liters) + ' L' : '';
+      tr.querySelector('.fo-asum').textContent = String(amtEl.value).indexOf('+') >= 0 ? '= ' + fmtN(r.amount) + ' TL' : '';
       r.km = parseInt(tr.querySelector('.fo-km').value, 10) || 0;
       r.sel = tr.querySelector('.fo-sel').checked;
       var w = warnings(r);
@@ -12700,9 +12764,29 @@ document.getElementById('remList').addEventListener('click', e => {
         };
         pick.click();
       });
-      tr.addEventListener('input', function () { sync(tr); });
-      tr.addEventListener('change', function () { sync(tr); });
+      tr.addEventListener('input', function (e) { sync(tr, e.target && e.target.classList.contains('fo-price') ? 'price' : ''); });
+      tr.addEventListener('change', function (e) { sync(tr, e.target && e.target.classList.contains('fo-price') ? 'price' : ''); });
+      sync(tr, 'init');
     });
+    document.getElementById('foMerge').onclick = function () {
+      o.querySelectorAll('tbody tr').forEach(function (tr) { sync(tr); });
+      var groups = {};
+      rows.forEach(function (r) { if (r.sel && valid(r)) { var k = r.vehicleId + '|' + r.date; (groups[k] = groups[k] || []).push(r); } });
+      var drop = [], n = 0;
+      Object.keys(groups).forEach(function (k) {
+        var g = groups[k]; if (g.length < 2) return;
+        var m = g[0];
+        m.litTxt = g.map(function (x) { return fmtN(x.liters); }).join('+');
+        m.amtTxt = g.map(function (x) { return fmtN(x.amount); }).join('+');
+        m.liters = calc(m.litTxt); m.amount = calc(m.amtTxt);
+        g.forEach(function (x) { if (x.km > m.km) m.km = x.km; });
+        g.slice(1).forEach(function (x) { m.extraIds.push(x.srcId); if (x.kmSrcId) m.extraIds.push(x.kmSrcId); (x.extraIds || []).forEach(function (e) { m.extraIds.push(e); }); drop.push(x); });
+        n++;
+      });
+      if (!n) { alert('Birleştirilecek aynı araç + aynı tarihli iki işaretli satır bulunamadı.'); return; }
+      rows = rows.filter(function (x) { return drop.indexOf(x) < 0; });
+      review();
+    };
     document.getElementById('foCancel').onclick = closeOv;
     document.getElementById('foAdd').onclick = function () {
       var added = 0, skipped = 0, ts = Date.now();
@@ -12715,9 +12799,9 @@ document.getElementById('remList').addEventListener('click', e => {
       });
       if (added) {
         var del = [];
-        rows.forEach(function (r) { if (r.sel && valid(r) && r.srcId) { del.push(r.srcId); if (r.kmSrcId) del.push(r.kmSrcId); } });
-        if (del.length && typeof irsInboxDel === 'function') {
-          Promise.all(del.map(function (id) { return irsInboxDel(id).catch(function () {}); })).then(function () {
+        rows.forEach(function (r) { if (r.sel && valid(r)) { if (r.srcId) del.push(r.srcId); if (r.kmSrcId) del.push(r.kmSrcId); (r.extraIds || []).forEach(function (e) { if (e) del.push(e); }); } });
+        if (del.length && typeof irsIdbGet === 'function') {
+          Promise.all(del.map(function (id) { return irsIdbGet(id).then(function (rec) { if (!rec) return; rec.processed = 'mazot'; return irsInboxPut(rec); }).catch(function () {}); })).then(function () {
             try { if (typeof irsReloadIdx === 'function') irsReloadIdx(); } catch (e) {}
             try { var ov = document.getElementById('irsInboxOverlay'); if (ov && getComputedStyle(ov).display === 'flex') renderIrsInbox(); } catch (e) {}
           });
