@@ -10024,7 +10024,17 @@ function irsIsleMesaj(o, r) {
 
 function irsPrefVeh(r) { const v = irsFindVehicle(r.aiPlaka); if (v) return v.name; const d = irsFindDriver(r.aiSofor, null); const dv = d && d.vehicleId ? data.vehicles.find(x => x.id === d.vehicleId) : null; return dv ? dv.name : ''; }
 function irsPrefDrv(r) { const v = irsFindVehicle(r.aiPlaka); const d = irsFindDriver(r.aiSofor, v); return d ? d.name : ''; }
-function irsPrefDef(r) { const t = irsFindDef(r.aiUrun, irsFindVehicle(r.aiPlaka)); return t ? t.name : ''; }
+// Araç plakasına göre sefer tanımı: o aracın son seferlerinde en sık kullanılan tanım; plaka yoksa metin eşleşmesi
+function irsDefByPlate(veh) {
+  if (!veh) return null;
+  const tr = (data.trips || []).filter(t => t.vehicleId === veh.id && t.desc).slice(-12);
+  if (!tr.length) return null;
+  const cnt = {}; tr.forEach(t => { cnt[t.desc] = (cnt[t.desc] || 0) + 1; });
+  const best = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || tr.map(t => t.desc).lastIndexOf(b) - tr.map(t => t.desc).lastIndexOf(a))[0];
+  const c = data.tripDefs.filter(d => d.name === best);
+  return (c.find(d => (d.category || 'tir') === (veh.category || 'tir')) || c[0]) || null;
+}
+function irsPrefDef(r) { const veh = irsFindVehicle(r.aiPlaka) || (irsPrefVeh(r) ? data.vehicles.find(v => v.name === irsPrefVeh(r)) : null); const t = irsDefByPlate(veh) || irsFindDef(r.aiUrun, veh); return t ? t.name : ''; }
 // Yapay zeka ile bekleyen irsaliyeleri oku; net eşleşenleri cariye işle, kalanları forma öner olarak yaz
 let irsAiBusy = false;
 async function irsAiOkuIsle() {
@@ -10081,7 +10091,7 @@ async function irsAiOkuIsle() {
         const drv = irsFindDriver(b.sofor, veh);
         if (!veh && drv && drv.vehicleId) veh = data.vehicles.find(v => v.id === drv.vehicleId) || null;
         const td = irsFindDef(r.aiUrun, veh);
-        const firmAcc = irsFindFirmAcc(b.firma);
+        const firmAcc = null;   // firma bilgisi artık okunmuyor
         const sorun = [];
         if (!b.emin) sorun.push('emin değil');
         if (!no) sorun.push('numara yok');
@@ -10158,6 +10168,27 @@ async function irsAiFillForm(recs) {
   await renderIrsInbox();
 }
 
+// Enter: datalist'te tek eşleşme varsa seç, sonra DOM sırasındaki bir sonraki alana geç
+window.enterNextField = function (e, selector, root) {
+  if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
+  const el = e.target;
+  if (!el || el.tagName !== 'INPUT' || !el.matches(selector)) return;
+  e.preventDefault();
+  const go = () => {
+    if (el.list && el.value) {
+      const norm = x => String(x || '').toLocaleLowerCase('tr').replace(/\s+/g, '');
+      const v = norm(el.value), opts = Array.from(el.list.options).map(o => o.value);
+      if (!opts.some(o => norm(o) === v)) {
+        const m = opts.filter(o => norm(o).includes(v));
+        if (m.length === 1) { el.value = m[0]; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+      }
+    }
+    const all = Array.from((root || document).querySelectorAll(selector)).filter(x => !x.disabled && x.offsetParent !== null);
+    const i = all.indexOf(el), nx = all[i + 1];
+    if (nx) { nx.focus(); try { nx.select(); } catch (er) {} }
+  };
+  setTimeout(go, 0);
+};
 async function renderIrsInbox() {
   irsFreeUrls();
   const all = (await irsReloadIdx()).sort((a, b) => b.sharedAt - a.sharedAt);
@@ -10205,8 +10236,8 @@ async function renderIrsInbox() {
             <button type="button" class="irsProcBtn primary-btn" data-id="${r.id}">➕ Sefer + firma carisine işle</button>
           </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-            <input type="text" class="irsProcFirm" data-id="${r.id}" list="irsFirmDl" value="${escapeHtml((irsFindFirmAcc(r.aiFirma) || {}).name || '')}" placeholder="Firma carisi${r.aiFirma ? ' (okunan: ' + escapeHtml(r.aiFirma) + ')' : ''}..." autocomplete="off" style="flex:1; min-width:160px;" />
-            <input type="number" class="irsProcFirmAmt" data-id="${r.id}" value="${r.aiTutar > 0 ? r.aiTutar : ''}" placeholder="Firma tutarı (boşsa firmaya yazılmaz)" step="0.01" style="flex:0 0 230px;" />
+            <input type="text" class="irsProcFirm" data-id="${r.id}" list="irsFirmDl" value="" placeholder="Firma carisi..." autocomplete="off" style="flex:1; min-width:160px;" />
+            <input type="number" class="irsProcFirmAmt" data-id="${r.id}" value="" placeholder="Firma tutarı (boşsa firmaya yazılmaz)" step="0.01" style="flex:0 0 230px;" />
           </div>
         </div>
       </div>`).join('');
@@ -10332,7 +10363,7 @@ async function renderIrsInbox() {
     await renderIrsInbox();
   }));
 
-  body.querySelectorAll('.irsNoInput').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') save(i.dataset.id); }));
+  body.onkeydown = e => window.enterNextField(e, 'input.irsNoInput, input.irsProcDate, input.irsProcDrv, input.irsProcVeh, input.irsProcDef, input.irsProcPrice, input.irsProcFirm, input.irsProcFirmAmt', body);
   body.querySelectorAll('.irsReopenBtn').forEach(b => b.addEventListener('click', async () => {
     const r = byId(b.dataset.id); if (!r) return; r.irsNo = ''; await irsInboxPut(r); irsInboxMsg = ''; await renderIrsInbox();
   }));
@@ -12206,8 +12237,9 @@ document.getElementById('remList').addEventListener('click', e => {
             '<div style="margin-top:10px;display:flex;gap:6px"><button id="aiYaz">İrsaliye no ve tarihi Sefer Ekle formuna yaz</button><button id="aiKopya">Panoya kopyala</button></div>' + '<div id="aiIsle"></div>';
           (function () {
             var box = out.querySelector('#aiIsle');
-            var veh = irsFindVehicle(b.plaka), drv = irsFindDriver(b.sofor, veh), acc = irsFindFirmAcc(b.firma);
-            var td = irsFindDef([b.urun, b.notlar, b.firma].join(' '), veh);
+            box.addEventListener('keydown', function (e) { window.enterNextField(e, 'input', box); });
+            var veh = irsFindVehicle(b.plaka), drv = irsFindDriver(b.sofor, veh), acc = null;   // firma okunmaz
+            var td = irsDefByPlate(veh) || irsFindDef([b.urun, b.notlar].join(' '), veh);
             var esc = function (x) { return escapeHtml(String(x == null ? '' : x)); };
             var opt = function (list) { return list.map(function (x) { return '<option value="' + esc(x) + '"></option>'; }).join(''); };
             box.innerHTML = '<hr style="margin:12px 0"><b>Sefer + firma carisine işle</b>' +
@@ -12787,6 +12819,7 @@ document.getElementById('remList').addEventListener('click', e => {
       rows = rows.filter(function (x) { return drop.indexOf(x) < 0; });
       review();
     };
+    o.onkeydown = function (e) { if (window.enterNextField) window.enterNextField(e, 'input.fo-veh, input.fo-date, input.fo-lit, input.fo-price, input.fo-amt, input.fo-km', o); };
     document.getElementById('foCancel').onclick = closeOv;
     document.getElementById('foAdd').onclick = function () {
       var added = 0, skipped = 0, ts = Date.now();
