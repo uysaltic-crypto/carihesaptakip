@@ -12744,7 +12744,7 @@ document.getElementById('remList').addEventListener('click', e => {
   function review() {
     var dl = '<datalist id="foVehDl">' + (data.vehicles || []).map(function (v) { return '<option value="' + esc(v.name) + '">'; }).join('') + '</datalist>';
     var h = '<h3 style="margin:0 0 6px">Okunan fişleri kontrol edin</h3>' +
-      '<p style="font-size:13px;opacity:.75;margin:0 0 10px">Hatalı alanları düzeltin, istemediklerinizin işaretini kaldırın. <b>Litre</b> ve <b>Toplam TL</b> kutularına <b>50+30,5</b> gibi yazarsanız toplanır (aynı gün birden fazla fiş için). Litre fiyatı otomatik hesaplanır; siz değiştirirseniz toplam TL güncellenir. Şoförlerin attığı km sayacı fotoğraflarını fişlerle birlikte seçebilirsiniz. Eklenen fişlerin fotoğrafları gelen kutusunda "İşlenenler" bölümüne taşınır; çekim sırasına göre fişle eşleşir. Eşleşmeyenler için satırdaki 📷 ile sayaç fotoğrafı ekleyin veya km değerini elle yazın.</p>' + dl +
+      '<p style="font-size:13px;opacity:.75;margin:0 0 10px">Hatalı alanları düzeltin, istemediklerinizin işaretini kaldırın. <b>Litre</b> ve <b>Toplam TL</b> kutularına <b>50+30,5</b> gibi yazarsanız toplanır (aynı gün birden fazla fiş için). Litre fiyatı sabittir: <b>Toplam TL</b> girerseniz litre, <b>Litre</b> girerseniz toplam TL güncellenir; fiyatı siz değiştirirseniz toplam TL güncellenir. Şoförlerin attığı km sayacı fotoğraflarını fişlerle birlikte seçebilirsiniz. Eklenen fişlerin fotoğrafları gelen kutusunda "İşlenenler" bölümüne taşınır; çekim sırasına göre fişle eşleşir. Eşleşmeyenler için satırdaki 📷 ile sayaç fotoğrafı ekleyin veya km değerini elle yazın.</p>' + dl +
       '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>' +
       ['', 'Fiş', 'Araç', 'Tarih', 'Litre', 'Litre fiyatı (TL)', 'Toplam TL', 'Km', 'Durum'].map(function (t) { return '<th style="text-align:left;padding:4px 6px;border-bottom:1px solid #8884">' + t + '</th>'; }).join('') +
       '</tr></thead><tbody>';
@@ -12776,13 +12776,25 @@ document.getElementById('remList').addEventListener('click', e => {
       var litEl = tr.querySelector('.fo-lit'), amtEl = tr.querySelector('.fo-amt'), prEl = tr.querySelector('.fo-price');
       r.litTxt = litEl.value; r.amtTxt = amtEl.value;
       r.liters = calc(litEl.value);
+      var pr0 = trNum(prEl.value);
+      if (src === 'init') r.pLock = pr0 > 0;   // fişten okunan litre fiyatı sabit kalır
       if (src === 'price') {
-        var pr = trNum(prEl.value);
-        if (pr > 0 && r.liters > 0) { r.amount = Math.round(r.liters * pr * 100) / 100; amtEl.value = fmtN(r.amount); r.amtTxt = amtEl.value; }
+        r.pLock = pr0 > 0;
+        if (pr0 > 0 && r.liters > 0) { r.amount = Math.round(r.liters * pr0 * 100) / 100; amtEl.value = fmtN(r.amount); r.amtTxt = amtEl.value; }
         else r.amount = calc(amtEl.value);
+      } else if (r.pLock && pr0 > 0 && src === 'amt') {
+        // Toplam tutar girildi: litre fiyatı sabit, litre değişir
+        r.amount = calc(amtEl.value);
+        r.liters = Math.round(r.amount / pr0 * 100) / 100;
+        litEl.value = fmtN(r.liters); r.litTxt = litEl.value;
+      } else if (r.pLock && pr0 > 0 && src === 'lit') {
+        // Litre girildi: litre fiyatı sabit, toplam tutar değişir
+        r.amount = Math.round(r.liters * pr0 * 100) / 100;
+        amtEl.value = fmtN(r.amount); r.amtTxt = amtEl.value;
       } else {
         r.amount = calc(amtEl.value);
-        if (src !== 'init' || !prEl.value) prEl.value = (r.liters > 0 && r.amount > 0) ? fmtN(r.amount / r.liters) : '';
+        if (r.pLock && pr0 > 0) { /* fiyat sabit kalır */ }
+        else if (src !== 'init' || !prEl.value) prEl.value = (r.liters > 0 && r.amount > 0) ? fmtN(r.amount / r.liters) : '';
       }
       tr.querySelector('.fo-lsum').textContent = String(litEl.value).indexOf('+') >= 0 ? '= ' + fmtN(r.liters) + ' L' : '';
       tr.querySelector('.fo-asum').textContent = String(amtEl.value).indexOf('+') >= 0 ? '= ' + fmtN(r.amount) + ' TL' : '';
@@ -12805,8 +12817,9 @@ document.getElementById('remList').addEventListener('click', e => {
         };
         pick.click();
       });
-      tr.addEventListener('input', function (e) { sync(tr, e.target && e.target.classList.contains('fo-price') ? 'price' : ''); });
-      tr.addEventListener('change', function (e) { sync(tr, e.target && e.target.classList.contains('fo-price') ? 'price' : ''); });
+      var foSrc = function (e) { var c = e.target && e.target.classList; return !c ? '' : c.contains('fo-price') ? 'price' : c.contains('fo-amt') ? 'amt' : c.contains('fo-lit') ? 'lit' : ''; };
+      tr.addEventListener('input', function (e) { sync(tr, foSrc(e)); });
+      tr.addEventListener('change', function (e) { sync(tr, foSrc(e)); });
       sync(tr, 'init');
     });
     document.getElementById('foMerge').onclick = function () {
