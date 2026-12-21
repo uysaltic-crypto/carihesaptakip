@@ -10075,7 +10075,7 @@ async function irsAiOkuIsle() {
   };
   const kucult = file => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 2200 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.92).split(',')[1]); }; img.onerror = () => rej(new Error('Resim açılamadı')); img.src = u; });
   const all = await irsReloadIdx();
-  const pending = all.filter(r => !r.irsNo).sort((a, b) => a.sharedAt - b.sharedAt);
+  const pending = all.filter(r => !r.irsNo && !r.processed).sort((a, b) => a.sharedAt - b.sharedAt);   // ekrandaki "Numara bekleyenler" ile aynı: "İşlendi" işaretlenenler okunmaz
   const imgs = pending.filter(r => !irsIsPdf(r));
   const pdfN = pending.length - imgs.length;
   if (!imgs.length) { irsInboxMsg = pending.length ? 'Bekleyenler PDF; yapay zeka yalnızca fotoğrafları okuyabilir, PDF\'lerin numarasını elle girin.' : 'Numara bekleyen dosya yok.'; await renderIrsInbox(); return; }
