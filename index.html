@@ -9940,7 +9940,7 @@ function ensureIrsInboxModal() {
   ov.id = 'irsInboxOverlay';
   ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:92vh; overflow-y:auto;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-      <h3 style="margin:0;">📥 Gelen irsaliyeler</h3>
+      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.12-c</small></h3>
       <button type="button" id="irsInboxClose">Kapat</button>
     </div>
     <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">WhatsApp'ta irsaliye fotoğrafına/PDF'ine basılı tutup <b>Paylaş → Cari Takip</b> deyin; dosya buraya düşer. Bulut girişi açıksa dosyalar tüm cihazlarda (ev, dükkân, telefon) aynı görünür. Üzerindeki irsaliye numarasını yazıp kaydedince aynı numaralı seferin yanında <b>📎 İrsaliye</b> düğmesi çıkar.</p>
@@ -10205,6 +10205,11 @@ window.enterNextField = function (e, selector, root) {
         if (!m.length) m = opts.filter(o => norm(o).includes(q2));
         if (m.length) { el.value = m[0]; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
       }
+    }
+    // Hakediş tutarında Enter: "Sefere işle" düğmesine bas
+    if (el.classList && el.classList.contains('irsProcPrice')) {
+      const btn = (root || document).querySelector('.irsProcBtn[data-id="' + el.dataset.id + '"]');
+      if (btn && !btn.disabled) { btn.click(); return; }
     }
     const all = Array.from((root || document).querySelectorAll(selector)).filter(x => !x.disabled && x.offsetParent !== null);
     const i = all.indexOf(el), nx = all[i + 1];
