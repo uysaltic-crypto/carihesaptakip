@@ -9964,7 +9964,7 @@ function ensureIrsInboxModal() {
     let c = null; try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
     const url = prompt('Yapay zeka okuma adresi (aiBelge fonksiyonunun URL\'si):', (c && c.url) || ''); if (!url) return;
     const key = prompt('AI_BELGE_KEY:', (c && c.key) || ''); if (!key) return;
-    try { localStorage.setItem('irs-ai-v1', JSON.stringify({ url: url.trim(), key: key.trim() })); } catch (e) {}
+    try { const v = JSON.stringify({ url: url.trim(), key: key.trim() }); localStorage.setItem('irs-ai-v1', v); localStorage.setItem('irs-ai-v1-bak', v); } catch (e) {}
     alert('Kaydedildi. Şimdi tekrar deneyin.');
   });
   ov.addEventListener('click', e => { if (e.target === ov) closeIrsInbox(); });
@@ -10053,11 +10053,12 @@ async function irsAiOkuIsle() {
   const stat = document.getElementById('irsAiStat'), btn = document.getElementById('irsAiBtn');
   let c = null;
   try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
+  if (!c || !c.url || !c.key) { try { const b = JSON.parse(localStorage.getItem('irs-ai-v1-bak') || 'null'); if (b && b.url) c = { url: b.url, key: (c && c.key) || b.key || '' }; } catch (e) {} }
   if (!c || !c.url || !c.key) {
     const url = prompt('Yapay zeka okuma adresi (Firebase aiBelge fonksiyonunun URL\'si, örn. https://europe-west1-PROJE.cloudfunctions.net/aiBelge):', (c && c.url) || ''); if (!url) return;
     const key = prompt('AI_BELGE_KEY (fonksiyona tanımladığınız anahtar):', (c && c.key) || ''); if (!key) return;
     c = { url: url.trim(), key: key.trim() };
-    try { localStorage.setItem('irs-ai-v1', JSON.stringify(c)); } catch (e) {}
+    try { localStorage.setItem('irs-ai-v1', JSON.stringify(c)); localStorage.setItem('irs-ai-v1-bak', JSON.stringify(c)); } catch (e) {}
   }
   const aiCagri = async (govde) => {
     const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 90000);
@@ -10069,7 +10070,7 @@ async function irsAiOkuIsle() {
       throw new Error('Yapay zeka adresine ulaşılamadı (' + c.url.replace(/^https?:\/\//, '').slice(0, 50) + '). Adres yanlış, fonksiyon yüklenmemiş ya da CORS izni yok olabilir; ⚙ ile adresi kontrol edin.');
     } finally { clearTimeout(tm); }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { if (r.status === 401) { try { localStorage.removeItem('irs-ai-v1'); } catch (e) {} } throw new Error(j.error || ('Sunucu ' + r.status)); }
+    if (!r.ok) { if (r.status === 401) { try { c.key = ''; localStorage.setItem('irs-ai-v1', JSON.stringify({ url: c.url, key: '' })); } catch (e) {} } throw new Error(j.error || ('Sunucu ' + r.status)); }
     return j;
   };
   const kucult = file => new Promise((res, rej) => { const img = new Image(), u = URL.createObjectURL(file); img.onload = () => { const k = Math.min(1, 2200 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); res(cv.toDataURL('image/jpeg', 0.92).split(',')[1]); }; img.onerror = () => rej(new Error('Resim açılamadı')); img.src = u; });
