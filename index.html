@@ -9549,6 +9549,7 @@ fillSearchableDatalist('kasaAccDatalist', data.accounts);
       e.preventDefault();
     } else if (e.key === 'Enter' && cur === inp && active >= 0) {
       e.preventDefault(); e.stopPropagation(); choose(active);
+      if (inp.matches('.irsProcDrv, .irsProcVeh, .irsProcDef')) inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     } else if (e.key === 'Escape' && cur === inp) {
       e.preventDefault(); e.stopPropagation(); close();
     } else if (e.key === 'Tab') { close(); }
@@ -10191,14 +10192,18 @@ window.enterNextField = function (e, selector, root) {
   else window._enterKdAt = Date.now();
   e.preventDefault();
   const go = () => {
-    if (el.list && el.value) {
-      const norm = x => String(x || '').toLocaleLowerCase('tr').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u').replace(/\s+/g, '');
-      const v = norm(el.value), opts = Array.from(el.list.options).map(o => o.value);
+    // Program, list= özniteliğini kaldırıp kendi açılır kutusunu kullanıyor (data-dl); listeyi oradan bul
+    const dl = el.list || (el.dataset && el.dataset.dl ? document.getElementById(el.dataset.dl) : null);
+    if (dl && el.value) {
+      const opts = Array.from(dl.options).map(o => o.value);
       if (!opts.some(o => o === el.value)) {
-        const m = opts.filter(o => norm(o).includes(v));
-        // Öneri kutusunda görünen İLK seçenek seçilir (liste sırasıyla eşleşenlerin ilki)
-        const pick = m.length ? m[0] : null;
-        if (pick) { el.value = pick; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+        // Açılır kutudakiyle aynı süzme: yazılanı içeren seçenekler, listedeki sırayla; İLK görünen seçilir
+        const tr = x => String(x || '').toLocaleLowerCase('tr');
+        const norm = x => tr(x).replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u').replace(/\s+/g, '');
+        const q1 = tr(el.value.trim()), q2 = norm(el.value);
+        let m = opts.filter(o => tr(o).includes(q1));
+        if (!m.length) m = opts.filter(o => norm(o).includes(q2));
+        if (m.length) { el.value = m[0]; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
       }
     }
     const all = Array.from((root || document).querySelectorAll(selector)).filter(x => !x.disabled && x.offsetParent !== null);
