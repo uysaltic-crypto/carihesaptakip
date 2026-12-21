@@ -10186,6 +10186,9 @@ window.enterNextField = function (e, selector, root) {
   if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
   const el = e.target;
   if (!el || el.tagName !== 'INPUT' || !el.matches(selector)) return;
+  // Chrome öneri (datalist) kutusu açıkken keydown'u yutabilir: bırakma (keyup) anında da çalış, ama aynı basışta iki kez değil
+  if (e.type === 'keyup') { if (Date.now() - (window._enterKdAt || 0) < 1500) return; }
+  else window._enterKdAt = Date.now();
   e.preventDefault();
   const go = () => {
     if (el.list && el.value) {
@@ -10193,8 +10196,8 @@ window.enterNextField = function (e, selector, root) {
       const v = norm(el.value), opts = Array.from(el.list.options).map(o => o.value);
       if (!opts.some(o => o === el.value)) {
         const m = opts.filter(o => norm(o).includes(v));
-        // Birden çok eşleşmede: yazdığınızla başlayan ilk seçenek, yoksa ilk eşleşen
-        const pick = m.length ? (m.find(o => norm(o).startsWith(v)) || m[0]) : null;
+        // Öneri kutusunda görünen İLK seçenek seçilir (liste sırasıyla eşleşenlerin ilki)
+        const pick = m.length ? m[0] : null;
         if (pick) { el.value = pick; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
       }
     }
@@ -10378,7 +10381,7 @@ async function renderIrsInbox() {
     await renderIrsInbox();
   }));
 
-  body.onkeydown = e => window.enterNextField(e, 'input.irsNoInput, input.irsProcDate, input.irsProcDrv, input.irsProcVeh, input.irsProcDef, input.irsProcPrice', body);
+  body.onkeydown = body.onkeyup = e => window.enterNextField(e, 'input.irsNoInput, input.irsProcDate, input.irsProcDrv, input.irsProcVeh, input.irsProcDef, input.irsProcPrice', body);
   body.querySelectorAll('.irsReopenBtn').forEach(b => b.addEventListener('click', async () => {
     const r = byId(b.dataset.id); if (!r) return; r.irsNo = ''; await irsInboxPut(r); irsInboxMsg = ''; await renderIrsInbox();
   }));
