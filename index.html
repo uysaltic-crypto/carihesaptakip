@@ -11197,7 +11197,7 @@ document.getElementById('remList').addEventListener('click', e => {
         if (c === -1) c = hs.findIndex(h => h.includes('irs') && h.includes('belge') && h.includes('no'));
         if (c === -1) c = hs.findIndex(h => h.includes('irs') && h.includes('no'));
         if (c === -1) c = hs.findIndex(h => h.includes('irsaliye'));
-        if (c !== -1) { hi = i; cNo = c; }
+        if (c !== -1 && hs.some(h => h.includes('plaka'))) { hi = i; cNo = c; }
       }
       // Süt nakliye listesinde irsaliye no sütunu yok: başlık satırını plaka + tarih sütunlarından bul
       if (hi === -1) hi = grid.slice(0, 80).findIndex(row => { const h = row.map(normHdr); return h.some(x => x.includes('plaka')) && h.some(x => x.includes('tarih')); });
