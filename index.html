@@ -11216,6 +11216,14 @@ document.getElementById('remList').addEventListener('click', e => {
       for (let r = hi + 1; r < grid.length; r++) {
         const row = grid[r];
         const no = normNo(row[cNo]);
+        // Süt hakedişinde irsaliye no yazılmıyor: plaka + tarihi olan ÇİĞ SÜT satırı adet olarak sayılır
+        if (!/\d/.test(no) && cPl !== -1 && String(row[cPl] || '').trim() && row.some(c => normHdr(c).includes('cigsut'))) {
+          const tarih = cDt !== -1 ? toIso(row[cDt]) : '', tarih2 = cDt2 !== -1 ? toIso(row[cDt2]) : '';
+          if (tarih || tarih2) {
+            rows.push({ sut: true, no: '', noRaw: '(no yok - süt)', plaka: String(row[cPl]).trim(), tarih, tarih2, aciklama: 'ÇİĞ SÜT', firma: cFirma !== -1 ? String(row[cFirma] || '').trim() : '', kaynak: fileName + ' / ' + sn + ' / satır ' + (r + 1) });
+            continue;
+          }
+        }
         if (!no) continue;
         if (!/\d/.test(no) || normHdr(row[cNo]).includes('fatura')) { skippedFatura++; continue; }
         if (row.some(c => { const n = normHdr(c); return n.includes('istanbultek') || n.includes('istanbulcift'); })) { skipped++; continue; }
@@ -11248,6 +11256,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const matchedTripIds = new Set();
     const manual = data.hkManual || {};
     exRows.forEach(r => {
+      if (r.sut) return;
       let cands = tripsByNo.get(r.no) || [];
       let isManual = false;
       if (!cands.length && manual[r.no]) {
@@ -11264,12 +11273,22 @@ document.getElementById('remList').addEventListener('click', e => {
       const t = cands.find(x => !r.tarih || x.date === r.tarih || x.date === r.tarih2) || cands[0];
       ok.push({ r, t, manual: isManual, manualNo: isManual ? manual[r.no] : '' });
     });
+    exByNo.delete('');
     exByNo.forEach((arr, no) => {
       const byPl = new Map();
       arr.forEach(r => { const k = normPl(r.plaka) + '|' + normHdr(r.firma); byPl.set(k, (byPl.get(k) || []).concat(r)); });
       byPl.forEach(list => { if (list.length > 1) dupExcel.push(list); });
     });
     const isIst = t => { const n = normHdr(t.desc); return n.includes('istanbultek') || n.includes('istanbulcift'); };
+    // Numarasız süt satırları: aynı plaka + gündeki, no ile eşleşmemiş birer seferle adet olarak eşleşir
+    const sutIds = new Set();
+    exRows.filter(r => r.sut).forEach(r => {
+      const t = (data.trips || []).find(t => !isIst(t) && !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
+        (!ciciOnly || fkNormName(t.desc).includes('cici')) && inRng(t.date) &&
+        normPl(vehName(t.vehicleId)) === normPl(r.plaka) && (t.date === r.tarih || t.date === r.tarih2));
+      if (!t) { missingInApp.push(r); return; }
+      matchedTripIds.add(t.id); sutIds.add(t.id); ok.push({ r, t, manual: false, manualNo: '' });
+    });
     const missingInExcel = trips.filter(t => !isIst(t) && !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
       (!rangeOnly || !months.size || months.has(String(t.date || '').slice(0, 7))));
     const sameDay = (r, t) => normPl(r.plaka) && normPl(r.plaka) === normPl(vehName(t.vehicleId)) && (r.tarih === t.date || r.tarih2 === t.date);
@@ -11282,8 +11301,8 @@ document.getElementById('remList').addEventListener('click', e => {
     missingInApp.forEach(r => progDateForRow.set(r, missingInExcel.filter(t => sameDay(r, t)).map(t => fdm(t.date)).join(', ')));
     // Araç + gün bazında sefer sayısı karşılaştırması (Excel ve program)
     const dayMap = new Map();
-    const dayGet = (pl, d, label) => { const k = normPl(pl) + '|' + d; if (!dayMap.has(k)) dayMap.set(k, { plaka: label || pl, date: d, exNos: new Set(), prog: [] }); return dayMap.get(k); };
-    exRows.forEach(r => { const d = r.tarih || r.tarih2; if (!d || !normPl(r.plaka)) return; dayGet(r.plaka, d, r.plaka).exNos.add(r.no); });
+    const dayGet = (pl, d, label) => { const k = normPl(pl) + '|' + d; if (!dayMap.has(k)) dayMap.set(k, { plaka: label || pl, date: d, exNos: new Set(), sut: 0, prog: [] }); return dayMap.get(k); };
+    exRows.forEach(r => { const d = r.tarih || r.tarih2; if (!d || !normPl(r.plaka)) return; const g = dayGet(r.plaka, d, r.plaka); if (r.sut) g.sut++; else g.exNos.add(r.no); });
     (data.trips || []).forEach(t => {
       if (!t.date || !t.vehicleId || isIst(t)) return;
       if (ciciOnly && !fkNormName(t.desc).includes('cici')) return;
@@ -11292,8 +11311,8 @@ document.getElementById('remList').addEventListener('click', e => {
       const vn = vehName(t.vehicleId); if (!normPl(vn)) return;
       dayGet(vn, t.date, vn).prog.push(t);
     });
-    const dayRows = Array.from(dayMap.values()).map(x => ({ plaka: x.plaka, date: x.date, ex: x.exNos.size, pr: x.prog.length, exNos: Array.from(x.exNos), prNos: x.prog.map(t => t.irsaliyeNo || '(no yok)') }))
-      .map(x => { const pn = new Set(x.prNos.map(n => normNo(n))), en = new Set(x.exNos.map(n => normNo(n))); x.exOnly = x.exNos.filter(n => !pn.has(normNo(n)) && !tripsByNo.has(normNo(n))); x.prOnly = x.prNos.filter(n => !en.has(normNo(n)) && !exByNo.has(normNo(n))); x.diff = x.exOnly.length > 0 || x.prOnly.length > 0; return x; })
+    const dayRows = Array.from(dayMap.values()).map(x => ({ plaka: x.plaka, date: x.date, ex: x.exNos.size + x.sut, pr: x.prog.length, exNos: Array.from(x.exNos), prNos: x.prog.map(t => t.irsaliyeNo || '(no yok)'), sutNos: x.prog.filter(t => sutIds.has(t.id)).map(t => t.irsaliyeNo || '(no yok)'), sutMissing: missingInApp.filter(r => r.sut && normPl(r.plaka) === normPl(x.plaka) && (r.tarih || r.tarih2) === x.date).map(r => r.noRaw) }))
+      .map(x => { const pn = new Set(x.prNos.map(n => normNo(n))), en = new Set(x.exNos.map(n => normNo(n))); x.exOnly = x.exNos.filter(n => !pn.has(normNo(n)) && !tripsByNo.has(normNo(n))); x.prOnly = x.prNos.filter(n => !en.has(normNo(n)) && !exByNo.has(normNo(n))); x.exOnly = x.exOnly.concat(x.sutMissing); x.prOnly = x.prOnly.filter(n => !x.sutNos.includes(n)); x.diff = x.exOnly.length > 0 || x.prOnly.length > 0; return x; })
       .sort((a, b) => a.date.localeCompare(b.date) || a.plaka.localeCompare(b.plaka, 'tr'));
     const dayPlate = new Map();
     dayRows.forEach(x => { const k = normPl(x.plaka); if (!dayPlate.has(k)) dayPlate.set(k, { plaka: x.plaka, ex: 0, pr: 0, days: 0, diffDays: 0, exOnly: [], prOnly: [] }); const a = dayPlate.get(k); a.ex += x.ex; a.pr += x.pr; a.days++; if (x.diff) a.diffDays++; const dm = fmtDate(x.date).slice(0, 5); x.exOnly.forEach(n => a.exOnly.push(n + ' (' + dm + ')')); x.prOnly.forEach(n => a.prOnly.push(n + ' (' + dm + ')')); });
@@ -11336,7 +11355,7 @@ document.getElementById('remList').addEventListener('click', e => {
     document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
     document.getElementById('hkResult').innerHTML = '<div class="hkKeep" style="margin:6px 0;font-size:13px;">Görünüm: <select id="hkView"><option value="all"' + (window._hkView === 'all' ? ' selected' : '') + '>Tüm rapor</option><option value="day"' + (window._hkView === 'all' ? '' : ' selected') + '>Sadece gün bazlı sefer sayısı</option></select></div><div class="' + (window._hkView === 'all' ? '' : 'hkAliasOff') + '">' + aliasHtml + '</div>' +
       sec("Excel'de var, programda işlenmemiş", "Hakedişte görünen ama şoföre işlenmemiş irsaliye no'ları. Aynı araç ve aynı günde programda eşleşmeyen bir no varsa yan sütunda görünür (yanlış yazılmış no olabilir).",
-        table(['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Programdaki tarih', 'Açıklama', 'Plaka', 'Excel tarihi', 'Firma', 'Excel kaynağı', 'İşlem'], h.missingInApp.map((r, i) => [e(r.noRaw), e(h.progNoForRow.get(r) || '—'), e(h.progDateForRow.get(r) || '—'), e(r.aciklama) || '—', e(r.plaka) || '—', fd(r.tarih), e(r.firma) || '—', e(r.kaynak), '<button class="btn" data-hk-match="' + i + '" style="padding:4px 10px; font-size:12px;">Elle eşleştir</button>']))) +
+        table(['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Programdaki tarih', 'Açıklama', 'Plaka', 'Excel tarihi', 'Firma', 'Excel kaynağı', 'İşlem'], h.missingInApp.map((r, i) => [e(r.noRaw), e(h.progNoForRow.get(r) || '—'), e(h.progDateForRow.get(r) || '—'), e(r.aciklama) || '—', e(r.plaka) || '—', fd(r.tarih), e(r.firma) || '—', e(r.kaynak), r.sut ? '—' : '<button class="btn" data-hk-match="' + i + '" style="padding:4px 10px; font-size:12px;">Elle eşleştir</button>']))) +
       sec("Programda işlenmiş, Excel'de yok", "Şoföre işlediğin ama hakediş dosyasında bulunmayan no'lar (İstanbul tek/çift seferleri hariç). Yan sütunda aynı araç ve aynı günde Excel'de eşleşmeyen no varsa gösterilir." + (h.months.length ? ' (karşılaştırılan ay: ' + h.months.map(m => TR_MONTHS[parseInt(m.slice(5), 10) - 1] + ' ' + m.slice(0, 4)).join(', ') + ').' : '.'),
         table(['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Excel tarihi', 'Programdaki tarih', 'Şoför', 'Açıklama', 'Plaka', 'İşlem'], h.missingInExcel.map((t, i) => [e(t.irsaliyeNo), e(h.exNoForTrip.get(t.id) || '—'), e(h.exDateForTrip.get(t.id) || '—'), fd(t.date), tripWho(t), e(t.desc || '') || '—', e(h.vehName(t.vehicleId)) || '—', '<button class="btn" data-hk-match2="' + i + '" style="padding:4px 10px; font-size:12px;">Elle eşleştir</button>']))) +
       '<div class="hkKeep">' + sec('Araç / gün bazında sefer sayısı', "Excel'deki (benzersiz irsaliye no) ve programdaki sefer adedi, plaka ve gün bazında. Farklı olan günler kırmızı gösterilir.",
