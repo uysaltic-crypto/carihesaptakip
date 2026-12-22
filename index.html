@@ -571,6 +571,7 @@
   </div>
 
   <div id="yakitView" style="display:none;">
+    <div style="margin-bottom:10px;"><button type="button" id="mzRaporBtn">Mazot raporundan al</button><input type="file" id="mzRaporFile" accept=".json" hidden></div>
     <div class="toolbar" style="justify-content:flex-end;">
       <button id="excelReportBtn">📊 Excel raporu al</button>
     </div>
@@ -12954,6 +12955,42 @@ document.getElementById('remList').addEventListener('click', e => {
     save(); renderFuelLogs(); renderVehicles();
     alert(eklenen + ' yakıt kaydı eklendi, ' + atlanan + ' kayıt zaten vardı, ' + yeniArac + ' yeni araç açıldı.');
   });
+})();
+</script>
+<script>
+(function () {
+  var inp = document.getElementById('mzRaporFile');
+  document.getElementById('mzRaporBtn').onclick = function () { inp.click(); };
+  function np(s) { s = String(s || '').toLocaleUpperCase('en-US').replace(/[^A-Z0-9]/g, ''); var m = s.match(/\d{2}[A-Z]{1,3}\d{2,4}/); return m ? m[0] : s; }
+  function key(v, d, l) { return v + '|' + d + '|' + Number(l || 0).toFixed(2); }
+  inp.onchange = async function () {
+    var f = inp.files[0]; if (!f) return;
+    try {
+      var j = JSON.parse(await f.text());
+      if (j.tur !== 'mazot-raporu') throw new Error('Bu dosya mazot raporu aktarım dosyası değil.');
+      data.vehicles = data.vehicles || []; data.fuelLogs = data.fuelLogs || [];
+      var byPlate = {}; data.vehicles.forEach(function (v) { byPlate[np(v.name)] = v; });
+      var have = {}; data.fuelLogs.forEach(function (l) { var k = key(l.vehicleId, l.date, l.liters); have[k] = (have[k] || 0) + 1; });
+      var newV = [], newL = [], dup = 0;
+      j.kayitlar.forEach(function (r, n) {
+        var p = np(r.plaka); if (!p || !(r.tl > 0)) return;
+        var v = byPlate[p];
+        if (!v) { v = byPlate[p] = { id: 'veh_mr_' + p, name: r.plaka, category: 'tir', baseKm: null }; newV.push(v); }
+        var k = key(v.id, r.tarih, r.litre);
+        if (have[k] > 0) { have[k]--; dup++; return; }
+        newL.push({ id: 'fl_mr_' + Date.now().toString(36) + '_' + n, vehicleId: v.id, date: r.tarih, amount: r.tl, liters: r.litre || null, km: r.km || null, partial: false, note: 'Mazot raporu' });
+      });
+      var ozet = newL.length + ' yeni yakıt kaydı, ' + newV.length + ' yeni araç, ' + dup + ' kayıt zaten var.';
+      if (!newL.length) { alert(ozet); return; }
+      if (!confirm(ozet + (newV.length ? '\nYeni araçlar: ' + newV.map(function (v) { return v.name; }).join(', ') : '') + '\n\nAktarılsın mı?')) return;
+      Array.prototype.push.apply(data.vehicles, newV);
+      Array.prototype.push.apply(data.fuelLogs, newL);
+      save();
+      ['renderTxTypeList','renderPayMethodList','updateTabStyles','renderList','renderReminders','updateRemBadge','renderVehicles','updateAlertBanner','renderIrsaliyeler','renderIrsaliyeKontrol','renderTripDefs','renderTrips','renderDrivers','renderFuelLogs','renderFuelReport','renderPerKmCompare','renderMaintenance','renderTyres','renderFiyatKontrol','renderVergiTakibi','renderKasaSummary','renderKasa','renderCheques','updateHareketKontrolBadge','updateIrsKontrolBadge','updateEmptyDataBanner','refreshDetail'].forEach(function (n) { try { if (typeof window[n] === 'function') window[n](); } catch (e) { console.error(n, e); } });
+      alert('Aktarıldı: ' + newL.length + ' yakıt kaydı.');
+    } catch (e) { alert('Aktarılamadı: ' + e.message); }
+    finally { inp.value = ''; }
+  };
 })();
 </script>
 </body>
