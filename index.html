@@ -11199,6 +11199,8 @@ document.getElementById('remList').addEventListener('click', e => {
         if (c === -1) c = hs.findIndex(h => h.includes('irsaliye'));
         if (c !== -1) { hi = i; cNo = c; }
       }
+      // Süt nakliye listesinde irsaliye no sütunu yok: başlık satırını plaka + tarih sütunlarından bul
+      if (hi === -1) hi = grid.slice(0, 80).findIndex(row => { const h = row.map(normHdr); return h.some(x => x.includes('plaka')) && h.some(x => x.includes('tarih')); });
       if (hi === -1) {
         const sample = grid.slice(0, 12).map(r => r.map(x => String(x).trim()).filter(Boolean).join(' | ')).filter(Boolean).slice(0, 6).join(' // ');
         debugInfo = '[son sayfa: "' + sn + '"; ilk satırlar: ' + sample.slice(0, 400) + ']';
@@ -11215,12 +11217,12 @@ document.getElementById('remList').addEventListener('click', e => {
       const cAcik = ['teslimyeri', 'aracturu', 'urunadi'].map(k => hs.findIndex(h => h.includes(k))).filter(i => i !== -1);
       for (let r = hi + 1; r < grid.length; r++) {
         const row = grid[r];
-        const no = normNo(row[cNo]);
+        const no = cNo === -1 ? '' : normNo(row[cNo]);
         // İrsaliye no'su olmayan satırlar (süt hakedişi): plaka + yer + tarih ile eşleştirilir
         if (!/\d/.test(no) && cPl !== -1 && String(row[cPl] || '').trim() && !row.some(c => /fatura|istanbultek|istanbulcift/.test(normHdr(c)))) {
           const tarih = cDt !== -1 ? toIso(row[cDt]) : '', tarih2 = cDt2 !== -1 ? toIso(row[cDt2]) : '';
           if (tarih || tarih2) {
-            rows.push({ sut: true, yer: row.filter(c => typeof c === 'string').join(' '), no: '', noRaw: '(no yok)', plaka: String(row[cPl]).trim(), tarih, tarih2, aciklama: 'ÇİĞ SÜT', firma: cFirma !== -1 ? String(row[cFirma] || '').trim() : '', kaynak: fileName + ' / ' + sn + ' / satır ' + (r + 1) });
+            rows.push({ sut: true, yer: cFirma !== -1 ? String(row[cFirma] || '') : row.filter(c => typeof c === 'string').join(' '), no: '', noRaw: '(no yok)', plaka: String(row[cPl]).trim(), tarih, tarih2, aciklama: 'ÇİĞ SÜT', firma: cFirma !== -1 ? String(row[cFirma] || '').trim() : '', kaynak: fileName + ' / ' + sn + ' / satır ' + (r + 1) });
             continue;
           }
         }
@@ -11287,7 +11289,7 @@ document.getElementById('remList').addEventListener('click', e => {
       (!rangeOnly || !months.size || months.has(String(t.date || '').slice(0, 7))));
     // Numarası tutmasa da aynı gün + aynı araç + aynı yer ise eşleşmiş say (birebir)
     const yerNos = new Set();
-    const yerKel = m => String(m || '').split(/[^0-9A-Za-zÇĞİÖŞÜçğıöşü]+/).map(w => normHdr(w)).filter(w => w.length >= 4 && !['sefer', 'kirkayak', 'cici', 'fatura', 'birligi', 'ureticileri', 'mustahsilleri', 'iktisadi', 'isletmesi', 'limited', 'sirketi', 'ticaret', 'tarimsal', 'kalkinma', 'kooperatifi'].includes(w));
+    const yerKel = m => String(m || '').split(/[^0-9A-Za-zÇĞİÖŞÜçğıöşü]+/).map(w => normHdr(w)).filter(w => w.length >= 4 && !['sefer', 'kirkayak', 'cici', 'fatura', 'birligi', 'salihli', 'sinirli', 'sorumlu', 'cevre', 'koyleri', 'ureticileri', 'mustahsilleri', 'iktisadi', 'isletmesi', 'limited', 'sirketi', 'ticaret', 'tarimsal', 'kalkinma', 'kooperatifi'].includes(w));
     const gunFark = (a, b) => a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 86400000 : 99;
     // önce aynı gün, sonra ±1 gün
     [0, 1].forEach(tol => missingInApp.slice().forEach(r => {
