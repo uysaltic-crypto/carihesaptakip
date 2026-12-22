@@ -11391,7 +11391,7 @@ document.getElementById('remList').addEventListener('click', e => {
           const k = normPl(a.plaka); const alN = Object.entries(al).filter(([x, v]) => normPl(v) === k);
           const label = e(a.plaka) + alN.map(([x]) => ' <span style="font-size:11px;color:#2F6FE0">(Excel\'de yanlış: ' + e(x) + ' <button class="hkAliasDel" data-k="' + e(x) + '" style="font-size:11px;padding:1px 6px;">geri al</button>)</span>').join('');
           let act = '';
-          if (!progPl.has(k)) { const sg = plSuggest(a.plaka, data.vehicles || []); act = '<select class="hkAliasSel">' + vopts(sg.length ? sg[0].name : '') + '</select> <button class="hkAliasBtn" data-k="' + e(k) + '" style="font-size:11px;padding:2px 8px;">Eşleştir</button>'; }
+          if (!progPl.has(k)) { const sg = plSuggest(a.plaka, data.vehicles || []); act = '<select class="hkAliasSel">' + vopts(sg.length ? sg[0].name : '') + '</select> <button class="hkAliasBtn" data-k="' + e(k) + '" style="font-size:11px;padding:2px 8px;">Eşleştir</button>'; } else if (k) { act = '<select class="hkAliasSel">' + vopts('').split('<option value="' + e(a.plaka) + '">' + e(a.plaka) + '</option>').join('') + '</select> <button class="hkAliasBtn" data-k="' + e(k) + '" style="font-size:11px;padding:2px 8px;">Eşleştir</button>'; }
           return [label, a.ex, a.pr, '<b style="color:' + (a.pr === a.ex ? '#1D8A5B' : '#C43D33') + '">' + (a.pr - a.ex > 0 ? '+' : '') + (a.pr - a.ex) + '</b>', a.days, a.diffDays, redNosP(a.exOnly), redNosP(a.prOnly), act];
         })) +
         '<p style="font-weight:600; font-size:13px; margin:12px 0 4px;">Gün gün</p>' +
@@ -11474,7 +11474,12 @@ document.getElementById('remList').addEventListener('click', e => {
     if (t.classList.contains('hkAliasBtn')) {
       const tr = t.closest('tr'); const sel = tr && tr.querySelector('.hkAliasSel');
       if (!sel || !sel.value) { alert('Önce programdaki aracı seç.'); return; }
-      const al = plAliasLoad(); al[t.dataset.k] = sel.value; plAliasSave(al); compare(); render();
+      const al = plAliasLoad(), k = t.dataset.k;
+      if (normPl(sel.value) === k) { alert('Aynı plaka seçildi.'); return; }
+      // Daha önce bu plakaya bağlanmış yazımlar da yeni araca taşınır
+      Object.keys(al).forEach(x => { if (normPl(al[x]) === k) al[x] = sel.value; });
+      al[k] = sel.value; delete al[normPl(sel.value)];
+      plAliasSave(al); compare(); render();
     } else if (t.classList.contains('hkAliasDel')) {
       const al = plAliasLoad(); delete al[t.dataset.k]; plAliasSave(al); compare(); render();
     }
