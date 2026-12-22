@@ -11346,6 +11346,29 @@ document.getElementById('remList').addEventListener('click', e => {
   // 2. sayfa: irsaliye no'su hem Excel'de hem programda tutanlar (tarih sırasıyla)
   const tutanlar = h => h.ok.filter(o => o.r.no && normNo(o.t.irsaliyeNo) === o.r.no)
     .slice().sort((a, b) => String(a.t.date).localeCompare(String(b.t.date)) || a.r.no.localeCompare(b.r.no, 'tr', { numeric: true }));
+  // Tutan irsaliyeler: solda Excel kaydı, sağda program kaydı
+  const EX_HEAD = ['Tarih', 'İrsaliye no', 'Plaka', 'Açıklama', 'Firma'];
+  const PR_HEAD = ['Tarih', 'İrsaliye no', 'Plaka', 'Şoför', 'Açıklama'];
+  function yanYana(h, list) {
+    if (!list.length) return '<div class="empty">Kayıt yok.</div>';
+    const sol = 'border-left:2px solid #8A94A6;';
+    const th = (t, ek) => '<th style="text-align:left; padding:6px 8px; border-bottom:2px solid #D7DCE5; color:#3A4657;' + (ek || '') + '">' + t + '</th>';
+    const td = (v, ek) => '<td style="padding:6px 8px; border-bottom:1px solid #E7EAF0;' + (ek || '') + '">' + v + '</td>';
+    const kirmizi = 'color:#C43D33; font-weight:700;';
+    const rows = list.map((o, i) => {
+      const pl = h.vehName(o.t.vehicleId);
+      const tFark = (o.r.tarih || o.r.tarih2) && o.r.tarih !== o.t.date && o.r.tarih2 !== o.t.date ? kirmizi : '';
+      const pFark = normPl(o.r.plaka) && normPl(pl) && normPl(o.r.plaka) !== normPl(pl) ? kirmizi : '';
+      return '<tr>' + td(i + 1) +
+        td(fd(o.r.tarih || o.r.tarih2), sol + tFark) + td(e(o.r.noRaw)) + td(e(o.r.plaka) || '—', pFark) + td(e(o.r.aciklama) || '—') + td(e(o.r.firma) || '—') +
+        td(fd(o.t.date), sol + tFark) + td(e(o.t.irsaliyeNo)) + td(e(pl) || '—', pFark) + td(tripWho(o.t)) + td(e(o.t.desc || '') || '—') + '</tr>';
+    }).join('');
+    const grup = (t, n, renk) => '<th colspan="' + n + '" style="text-align:center; padding:6px 8px; font-size:13px; background:' + renk + '; color:#1F2A3A;' + sol + '">' + t + '</th>';
+    return '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:12px;"><thead>' +
+      '<tr><th></th>' + grup('EXCEL', EX_HEAD.length, '#E3F2E8') + grup('PROGRAM', PR_HEAD.length, '#E4ECFB') + '</tr>' +
+      '<tr>' + th('Sıra') + EX_HEAD.map((t, i) => th(t, i ? '' : sol)).join('') + PR_HEAD.map((t, i) => th(t, i ? '' : sol)).join('') + '</tr>' +
+      '</thead><tbody>' + rows + '</tbody></table></div>';
+  }
   const sayfaDugmeleri = () => '<div class="hkKeep" style="display:flex; gap:8px; margin:8px 0;">' + [[1, '1. Sayfa: Karşılaştırma'], [2, '2. Sayfa: Tutan irsaliyeler']].map(([n, ad]) => '<button class="btn" data-hk-page="' + n + '" style="padding:5px 12px; font-size:12.5px;' + ((window._hkPage || 1) === n ? ' font-weight:700; outline:2px solid #3A4657;' : ' opacity:.65;') + '">' + ad + '</button>').join('') + '</div>';
   document.getElementById('hkResult').addEventListener('click', ev => { const b = ev.target.closest('[data-hk-page]'); if (b) { window._hkPage = Number(b.dataset.hkPage); render(); } });
 
@@ -11373,8 +11396,7 @@ document.getElementById('remList').addEventListener('click', e => {
     if (window._hkPage === 2) {
       const list = tutanlar(h), box = document.getElementById('hkResult');
       box.classList.remove('hkDayOnly');
-      box.innerHTML = sayfaDugmeleri() + sec('Tutan irsaliyeler (' + list.length + ')', "Numarası hem Excel'de hem programda olanlar, programdaki tarih sırasıyla.",
-        table(['Sıra', 'Tarih', 'Excel tarihi', 'İrsaliye no', 'Plaka', 'Şoför', 'Açıklama', 'Firma'], list.map((o, i) => [i + 1, fd(o.t.date), fd(o.r.tarih || o.r.tarih2), e(o.t.irsaliyeNo), e(h.vehName(o.t.vehicleId) || o.r.plaka), tripWho(o.t), e(o.t.desc || '') || '—', e(o.r.firma) || '—'])));
+      box.innerHTML = sayfaDugmeleri() + sec('Tutan irsaliyeler (' + list.length + ')', "Solda Excel'deki kayıt, sağda programdaki kayıt. Programdaki tarih sırasıyla. Tarih veya plaka tutmuyorsa kırmızı gösterilir.", yanYana(h, list));
       return;
     }
     document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
@@ -11532,7 +11554,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const wb = XLSX.utils.book_new();
     const add = (name, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
     add('Excelde var programda yok', [['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Programdaki tarih', 'Açıklama', 'Plaka', 'Excel tarihi', 'Firma', 'Kaynak']].concat(h.missingInApp.map(r => [r.noRaw, h.progNoForRow.get(r) || '', h.progDateForRow.get(r) || '', r.aciklama || '', r.plaka, fd(r.tarih), r.firma, r.kaynak])));
-    add('Tutan irsaliyeler', [['Tarih', 'Excel tarihi', 'İrsaliye no', 'Plaka', 'Şoför', 'Açıklama', 'Firma']].concat(tutanlar(h).map(o => [fd(o.t.date), fd(o.r.tarih || o.r.tarih2), o.t.irsaliyeNo, h.vehName(o.t.vehicleId) || o.r.plaka, driverVehicleLabelPlain(o.t), o.t.desc || '', o.r.firma || ''])));
+    add('Tutan irsaliyeler', [EX_HEAD.map(x => 'Excel ' + x).concat(PR_HEAD.map(x => 'Program ' + x))].concat(tutanlar(h).map(o => [fd(o.r.tarih || o.r.tarih2), o.r.noRaw, o.r.plaka || '', o.r.aciklama || '', o.r.firma || '', fd(o.t.date), o.t.irsaliyeNo, h.vehName(o.t.vehicleId) || '', driverVehicleLabelPlain(o.t), o.t.desc || ''])));
     add('Programda var Excelde yok', [['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Excel tarihi', 'Programdaki tarih', 'Şoför', 'Açıklama', 'Plaka']].concat(h.missingInExcel.map(t => [t.irsaliyeNo, h.exNoForTrip.get(t.id) || '', h.exDateForTrip.get(t.id) || '', fd(t.date), driverVehicleLabelPlain(t), t.desc || '', h.vehName(t.vehicleId) || ''])));
     add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün', "Excel'de var, programda yok", "Programda var, Excel'de yok"]].concat(h.plateRows.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays, a.exOnly.join(', '), a.prOnly.join(', ')])));
     add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok", "Excel no'lar", "Programdaki no'lar"]].concat(h.dayRows.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exOnly.join(', '), x.prOnly.join(', '), x.exNos.join(', '), x.prNos.join(', ')])));
