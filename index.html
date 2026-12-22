@@ -11291,6 +11291,21 @@ document.getElementById('remList').addEventListener('click', e => {
     });
     const missingInExcel = trips.filter(t => !isIst(t) && !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
       (!rangeOnly || !months.size || months.has(String(t.date || '').slice(0, 7))));
+    // Numarası tutmasa da aynı gün + aynı araç + aynı yer ise eşleşmiş say (birebir)
+    const yerNos = new Set();
+    const yerKel = m => String(m || '').split(/[^0-9A-Za-zÇĞİÖŞÜçğıöşü]+/).map(w => normHdr(w)).filter(w => w.length >= 4 && !['sefer', 'kirkayak', 'cici', 'fatura', 'birligi', 'tarimsal', 'kalkinma', 'kooperatifi'].includes(w));
+    missingInApp.slice().forEach(r => {
+      if (r.sut) return;
+      const exKel = new Set(yerKel(r.aciklama + ' ' + r.firma));
+      const t = (data.trips || []).find(t => !isIst(t) && !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
+        (!ciciOnly || fkNormName(t.desc).includes('cici')) && inRng(t.date) &&
+        normPl(vehName(t.vehicleId)) === normPl(r.plaka) && (t.date === r.tarih || t.date === r.tarih2) &&
+        yerKel(t.desc).some(w => exKel.has(w)));
+      if (!t) return;
+      matchedTripIds.add(t.id); sutIds.add(t.id); yerNos.add(r.no); ok.push({ r, t, manual: false, manualNo: '' });
+      missingInApp.splice(missingInApp.indexOf(r), 1);
+      const i = missingInExcel.indexOf(t); if (i !== -1) missingInExcel.splice(i, 1);
+    });
     const sameDay = (r, t) => normPl(r.plaka) && normPl(r.plaka) === normPl(vehName(t.vehicleId)) && (r.tarih === t.date || r.tarih2 === t.date);
     const exNoForTrip = new Map(), progNoForRow = new Map();
     missingInExcel.forEach(t => exNoForTrip.set(t.id, missingInApp.filter(r => sameDay(r, t)).map(r => r.noRaw).join(', ')));
@@ -11312,7 +11327,7 @@ document.getElementById('remList').addEventListener('click', e => {
       dayGet(vn, t.date, vn).prog.push(t);
     });
     const dayRows = Array.from(dayMap.values()).map(x => ({ plaka: x.plaka, date: x.date, ex: x.exNos.size + x.sut, pr: x.prog.length, exNos: Array.from(x.exNos), prNos: x.prog.map(t => t.irsaliyeNo || '(no yok)'), sutNos: x.prog.filter(t => sutIds.has(t.id)).map(t => t.irsaliyeNo || '(no yok)'), sutMissing: missingInApp.filter(r => r.sut && normPl(r.plaka) === normPl(x.plaka) && (r.tarih || r.tarih2) === x.date).map(r => r.noRaw) }))
-      .map(x => { const pn = new Set(x.prNos.map(n => normNo(n))), en = new Set(x.exNos.map(n => normNo(n))); x.exOnly = x.exNos.filter(n => !pn.has(normNo(n)) && !tripsByNo.has(normNo(n))); x.prOnly = x.prNos.filter(n => !en.has(normNo(n)) && !exByNo.has(normNo(n))); x.exOnly = x.exOnly.concat(x.sutMissing); x.prOnly = x.prOnly.filter(n => !x.sutNos.includes(n)); x.diff = x.exOnly.length > 0 || x.prOnly.length > 0; return x; })
+      .map(x => { const pn = new Set(x.prNos.map(n => normNo(n))), en = new Set(x.exNos.map(n => normNo(n))); x.exOnly = x.exNos.filter(n => !pn.has(normNo(n)) && !tripsByNo.has(normNo(n))); x.prOnly = x.prNos.filter(n => !en.has(normNo(n)) && !exByNo.has(normNo(n))); x.exOnly = x.exOnly.filter(n => !yerNos.has(n)).concat(x.sutMissing); x.prOnly = x.prOnly.filter(n => !x.sutNos.includes(n)); x.diff = x.exOnly.length > 0 || x.prOnly.length > 0; return x; })
       .sort((a, b) => a.date.localeCompare(b.date) || a.plaka.localeCompare(b.plaka, 'tr'));
     const dayPlate = new Map();
     dayRows.forEach(x => { const k = normPl(x.plaka); if (!dayPlate.has(k)) dayPlate.set(k, { plaka: x.plaka, ex: 0, pr: 0, days: 0, diffDays: 0, exOnly: [], prOnly: [] }); const a = dayPlate.get(k); a.ex += x.ex; a.pr += x.pr; a.days++; if (x.diff) a.diffDays++; const dm = fmtDate(x.date).slice(0, 5); x.exOnly.forEach(n => a.exOnly.push(n + ' (' + dm + ')')); x.prOnly.forEach(n => a.prOnly.push(n + ' (' + dm + ')')); });
