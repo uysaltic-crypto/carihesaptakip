@@ -3167,7 +3167,7 @@ function renderTx() {
       const cells = cols.map(k => {
         let val = '';
         if (k === 'date') val = fmtDate(t.date);
-        else if (k === 'irsNo') val = escapeHtml(t.irsaliyeNo || '');
+        else if (k === 'irsNo') val = escapeHtml(t.irsaliyeNo || '') + ((t.irsaliyeNo && window.irsFileIdx && window.irsFileIdx.get(irsNorm(t.irsaliyeNo))) ? ` <button type="button" class="viewTxIrsBtn" data-no="${escapeHtml(t.irsaliyeNo)}" title="İrsaliye görselini aç" aria-label="İrsaliye görselini aç" style="padding:0 3px; border:0; background:none; cursor:pointer; font-size:13px;">📎</button>` : '');
         else if (k === 'desc') val = txTypeBadge(t.txType) + escapeHtml(t.desc || '') + (t.paymentMethod ? ` <span style="color:#8B99AD; font-size:11px;">· ${escapeHtml(t.paymentMethod)}</span>` : '') + (t.taxEntryId ? ' <span title="Vergi Takibi\'ne aktarıldı" style="font-size:11px;">🧾</span>' : '') + (t.kasaEntryId ? ' <span title="Kasa\'dan otomatik oluşturuldu" style="font-size:11px;">💰</span>' : '') + (t.fromTaxEntryId ? ' <span title="Vergi Takibi\'nden otomatik oluşturuldu" style="font-size:11px;">📑</span>' : '') + (txDocKeyOf(t) ? ' <span class="txInvBtn" data-key="' + escapeHtml(txDocKeyOf(t)) + '" title="Faturayı göster" style="font-size:12px; cursor:pointer;">📄</span>' : '');
         else if (k === 'plaka') val = escapeHtml(t.vehiclePlate || '');
         else if (k === 'debit') val = t.debit ? fmt(t.debit) : '';
@@ -3225,6 +3225,13 @@ document.getElementById('txList').addEventListener('drop', (e) => {
   renderTx();
 });
 
+// Cari hareket satırında 📎: o irsaliye numarasına ait kayıtlı görseli aç (satırın aç/kapa tıklamasını tetiklemesin)
+document.getElementById('txList').addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('.viewTxIrsBtn');
+  if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  if (typeof showIrsFilesForNo === 'function') showIrsFilesForNo(b.dataset.no);
+}, true);
 document.getElementById('txList').addEventListener('click', (e) => {
   const payTaxBtn = e.target.closest('.payTaxTxBtn');
   if (payTaxBtn) { e.stopPropagation(); if (data.taxEntries.some(x => x.id === payTaxBtn.dataset.id)) openTaxEntryEdit(payTaxBtn.dataset.id); return; }
@@ -9867,7 +9874,10 @@ async function irsReloadIdx() {
   try { all = await irsInboxAll(); } catch (e) { console.error(e); }
   const idx = new Map();
   all.forEach(r => { if (r.irsNo) { const k = irsNorm(r.irsNo); if (!idx.has(k)) idx.set(k, []); idx.get(k).push(r.id); } });
+  const oncekiIdx = window.irsFileIdx ? window.irsFileIdx.size : -1;
   window.irsFileIdx = idx;
+  // Görseller sonradan yüklendiyse açık cari hareket listesini 📎 düğmeleriyle yenile
+  try { const tl = document.getElementById('txList'); if (idx.size !== oncekiIdx && tl && tl.offsetParent && typeof renderTx === 'function') renderTx(); } catch (e) {}
   try { if (window.irsCloud) window.irsCloud.pushMissing(all); } catch (e) {}
   irsInboxPendingCount = all.filter(r => !r.irsNo && !r.processed).length;
   updateSharedIrsBanner();
@@ -9940,7 +9950,7 @@ function ensureIrsInboxModal() {
   ov.id = 'irsInboxOverlay';
   ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:92vh; overflow-y:auto;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.12-c</small></h3>
+      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.12-d</small></h3>
       <button type="button" id="irsInboxClose">Kapat</button>
     </div>
     <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">WhatsApp'ta irsaliye fotoğrafına/PDF'ine basılı tutup <b>Paylaş → Cari Takip</b> deyin; dosya buraya düşer. Bulut girişi açıksa dosyalar tüm cihazlarda (ev, dükkân, telefon) aynı görünür. Üzerindeki irsaliye numarasını yazıp kaydedince aynı numaralı seferin yanında <b>📎 İrsaliye</b> düğmesi çıkar.</p>
