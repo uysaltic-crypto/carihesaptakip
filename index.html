@@ -11379,6 +11379,27 @@ document.getElementById('remList').addEventListener('click', e => {
   const sayfaDugmeleri = () => '<div class="hkKeep" style="display:flex; gap:8px; margin:8px 0;">' + [[1, '1. Sayfa: Karşılaştırma'], [2, '2. Sayfa: İrsaliyeler yan yana']].map(([n, ad]) => '<button class="btn" data-hk-page="' + n + '" style="padding:5px 12px; font-size:12.5px;' + ((window._hkPage || 1) === n ? ' font-weight:700; outline:2px solid #3A4657;' : ' opacity:.65;') + '">' + ad + '</button>').join('') + '</div>';
   document.getElementById('hkResult').addEventListener('click', ev => { const b = ev.target.closest('[data-hk-page]'); if (b) { window._hkPage = Number(b.dataset.hkPage); render(); } });
 
+  // Sadece yeşil satırların PDF raporu (yazdırma penceresinden "PDF olarak kaydet")
+  function yesilPdf() {
+    const h = hkLast; if (!h) return;
+    const list = tumListe(h).filter(o => !numaraTutuyor(o));
+    if (!list.length) { alert('Yeşil satır yok, tüm irsaliye numaraları tutuyor.'); return; }
+    const w = window.open('', '_blank');
+    if (!w) { alert('Açılır pencere engellendi. Bu site için açılır pencerelere izin verin.'); return; }
+    const say = {};
+    list.forEach(o => { const d = durumYazisi(o); say[d] = (say[d] || 0) + 1; });
+    const ozet = Object.entries(say).map(([d, n]) => e(d) + ': ' + n).join(' &nbsp;|&nbsp; ');
+    w.document.write('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>Tutmayan irsaliyeler ' + todayStr() + '</title><style>' +
+      'body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:10px;color:#1B2028;} h1{font-size:15px;margin:0 0 4px;} p{font-size:11px;margin:0 0 8px;}' +
+      'table th,table td{border:1px solid #999 !important;padding:2px 3px !important;font-size:8.5px !important;}' +
+      'tr{break-inside:avoid;} thead{display:table-header-group;}' +
+      '*{-webkit-print-color-adjust:exact;print-color-adjust:exact;} @page{size:A4 landscape;margin:8mm;} @media print{body{padding:0;}}' +
+      '</style></head><body><h1>Numarası olmayan veya tutmayan irsaliyeler (' + list.length + ')</h1><p>' + ozet + ' &nbsp;|&nbsp; Rapor tarihi: ' + fd(todayStr()) + '</p>' +
+      yanYana(h, list) + '<script>window.onload = () => { window.print(); };<\/script></body></html>');
+    w.document.close();
+  }
+  document.getElementById('hkResult').addEventListener('click', ev => { if (ev.target.closest('[data-hk-pdf]')) yesilPdf(); });
+
   function render() {
     const h = hkLast; if (!h) return;
     const card = (label, val, bad) => '<div class="card"><p class="label">' + label + '</p><p class="value" style="' + (bad && val > 0 ? 'color:#C43D33;' : '') + '">' + val + '</p></div>';
@@ -11403,7 +11424,7 @@ document.getElementById('remList').addEventListener('click', e => {
     if (window._hkPage === 2) {
       const list = tumListe(h), box = document.getElementById('hkResult'), tutan = list.filter(numaraTutuyor).length;
       box.classList.remove('hkDayOnly');
-      box.innerHTML = sayfaDugmeleri() + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki kayıt, sağda programdaki kayıt. Yeşil satırlar: irsaliye numarası olmayan veya tutmayanlar. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
+      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Yeşil satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki kayıt, sağda programdaki kayıt. Yeşil satırlar: irsaliye numarası olmayan veya tutmayanlar. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
       return;
     }
     document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
