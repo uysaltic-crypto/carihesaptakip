@@ -6495,7 +6495,8 @@ function computeVehicleConsumption(vehicleId) {
   const perKmValues = [];
   for (let i = 1; i < series.length; i++) {
     const segKm = series[i].km - series[i-1].km;
-    if (segKm > 0 && series[i].liters) {
+    // Hatalı/çift kayıtlar ortalamayı bozmasın: 50 km altı veya 1 km'de 1,5 lt üstü aralıklar sayılmaz
+    if (segKm >= 50 && series[i].liters && series[i].liters / segKm <= 1.5) {
       perKmValues.push(series[i].liters / segKm);
     }
   }
