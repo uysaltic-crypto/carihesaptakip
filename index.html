@@ -13110,7 +13110,10 @@ document.getElementById('remList').addEventListener('click', e => {
       if (j.tur !== 'mazot-raporu') throw new Error('Bu dosya mazot raporu aktarım dosyası değil.');
       data.vehicles = data.vehicles || []; data.fuelLogs = data.fuelLogs || [];
       var byPlate = {}; data.vehicles.forEach(function (v) { byPlate[np(v.name)] = v; });
-      var have = {}; data.fuelLogs.forEach(function (l) { var k = key(l.vehicleId, l.date, l.liters); have[k] = (have[k] || 0) + 1; });
+      // En son yüklenen rapor geçerlidir: önceki rapor aktarımları silinir, elle ve fişten girilenler kalır
+      var eski = data.fuelLogs.filter(function (l) { return /^fl_(mr|r26)_/.test(l.id); });
+      var kalan = data.fuelLogs.filter(function (l) { return !/^fl_(mr|r26)_/.test(l.id); });
+      var have = {}; kalan.forEach(function (l) { var k = key(l.vehicleId, l.date, l.liters); have[k] = (have[k] || 0) + 1; });
       var newV = [], newL = [], dup = 0;
       j.kayitlar.forEach(function (r, n) {
         var p = np(r.plaka); if (!p || !(r.tl > 0)) return;
@@ -13121,16 +13124,42 @@ document.getElementById('remList').addEventListener('click', e => {
         newL.push({ id: 'fl_mr_' + Date.now().toString(36) + '_' + n, vehicleId: v.id, date: r.tarih, amount: r.tl, liters: r.litre || null, km: r.km || null, partial: false, note: 'Mazot raporu' });
       });
       var ozet = newL.length + ' yeni yakıt kaydı, ' + newV.length + ' yeni araç, ' + dup + ' kayıt zaten var.';
-      if (!newL.length) { alert(ozet); return; }
+      if (!newL.length && !(dup && eski.length)) { alert(ozet); return; }
+      if (eski.length) ozet += '\nÖnceki rapordan gelen ' + eski.length + ' kayıt SİLİNECEK.';
       if (!confirm(ozet + (newV.length ? '\nYeni araçlar: ' + newV.map(function (v) { return v.name; }).join(', ') : '') + '\n\nAktarılsın mı?')) return;
       Array.prototype.push.apply(data.vehicles, newV);
-      Array.prototype.push.apply(data.fuelLogs, newL);
+      data.fuelLogs = kalan.concat(newL);
       save();
       ['renderTxTypeList','renderPayMethodList','updateTabStyles','renderList','renderReminders','updateRemBadge','renderVehicles','updateAlertBanner','renderIrsaliyeler','renderIrsaliyeKontrol','renderTripDefs','renderTrips','renderDrivers','renderFuelLogs','renderFuelReport','renderPerKmCompare','renderMaintenance','renderTyres','renderFiyatKontrol','renderVergiTakibi','renderKasaSummary','renderKasa','renderCheques','updateHareketKontrolBadge','updateIrsKontrolBadge','updateEmptyDataBanner','refreshDetail'].forEach(function (n) { try { if (typeof window[n] === 'function') window[n](); } catch (e) { console.error(n, e); } });
       alert('Aktarıldı: ' + newL.length + ' yakıt kaydı.');
     } catch (e) { alert('Aktarılamadı: ' + e.message); }
     finally { inp.value = ''; }
   };
+})();
+</script>
+<script>
+/* ===== Çift yakıt kayıtlarını temizle (aynı araç, tarih, litre, tutar) ===== */
+(function () {
+  var btn = document.createElement('button');
+  btn.textContent = '🧹 Çift kayıtları temizle';
+  document.querySelector('#yakitView .toolbar').prepend(btn);
+  btn.addEventListener('click', function () {
+    var gruplar = {}, sil = new Set();
+    data.fuelLogs.forEach(function (l) {
+      if (!l.liters) return;
+      var k = [l.vehicleId, l.date, Number(l.liters).toFixed(2), Math.round(l.amount || 0)].join('|');
+      var g = gruplar[k] = gruplar[k] || [];
+      // km'leri belirgin farklıysa ayrı alımdır, silinmez
+      var es = g.find(function (x) { return !x.km || !l.km || Math.abs(x.km - l.km) < 2; });
+      if (!es) { g.push(l); return; }
+      if (!es.km && l.km) { sil.add(es); g[g.indexOf(es)] = l; } else sil.add(l);
+    });
+    if (!sil.size) { alert('Çift kayıt bulunamadı.'); return; }
+    if (!confirm(sil.size + ' çift kayıt silinecek, her alımdan bir tane kalacak. Devam edilsin mi?')) return;
+    data.fuelLogs = data.fuelLogs.filter(function (l) { return !sil.has(l); });
+    save(); renderFuelLogs(); renderVehicles(); renderPerKmCompare();
+    alert(sil.size + ' çift kayıt silindi.');
+  });
 })();
 </script>
 </body>
