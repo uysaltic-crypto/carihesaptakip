@@ -8919,7 +8919,13 @@ function renderInvImport() {
         // "carilere hareket de işle" işaretliyse cariye hareket olarak eklenebilir.
         item._pendEntries = null; item._lockedAcc = null;
         if (doCari && st.kind === 'dup') {
-          const pend = dupEntries.filter(e => !e.fromTxId && !e.linkedTxId);
+          // Bağlantı numarası kalmış ama cari hareketi artık yoksa fatura yine "işlenmemiş" sayılır
+          const allTx = Object.values(data.transactions).flat();
+          const txVar = id => !!id && allTx.some(t => t.id === id);
+          const pend = dupEntries.filter(e => !txVar(e.fromTxId) && !txVar(e.linkedTxId));
+          // Başka bir caride duruyorsa hangi caride olduğunu göster
+          const baska = data.accounts.find(a => (data.transactions[a.id] || []).some(t => dupEntries.some(e => t.id === e.linkedTxId || t.id === e.fromTxId)));
+          if (baska) st = { kind: 'dup', label: 'Zaten var — "' + baska.name + '" carisinde' };
           if (pend.length > 0) {
             const locked = pend.find(e => e.accountId && data.accounts.some(a => a.id === e.accountId));
             const target = locked ? locked.accountId : ((item.choice && item.choice !== '__none__') ? item.choice : null);
@@ -9152,6 +9158,7 @@ document.getElementById('invImportConfirm').addEventListener('click', async () =
     (item._pendEntries || []).forEach(e => {
       e.accountId = accId;
       e.noCariTx = false;
+      e.fromTxId = null; // silinmiş harekete ait eski bağlantı
       upsertCariTxFromTaxEntry(e);
       if (e.linkedTxId) added++;
     });
