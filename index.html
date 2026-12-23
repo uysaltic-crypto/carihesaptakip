@@ -10228,6 +10228,11 @@ window.enterNextField = function (e, selector, root) {
   };
   setTimeout(go, 0);
 };
+// Bu irsaliye no daha önce sefere işlenmişse bilgi metni döndürür (yoksa boş)
+function irsVarMetni(no) {
+  const t = no ? irsTripsFor(no) : [];
+  return t.length ? 'Bu numara zaten işlenmiş: ' + t.map(x => fmtDate(x.date) + ' — ' + driverVehicleLabelPlain(x)).join(' | ') : '';
+}
 async function renderIrsInbox() {
   irsFreeUrls();
   const all = (await irsReloadIdx()).sort((a, b) => b.sharedAt - a.sharedAt);
@@ -10249,13 +10254,17 @@ async function renderIrsInbox() {
   let html = '';
   if (!all.length) html = '<div class="empty">Henüz paylaşımdan gelen irsaliye yok.</div>';
   if (pending.length) {
-    html += `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:6px 0;"><p style="font-weight:600; margin:0;">Numara bekleyenler (${pending.length})</p><span style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" id="irsAiFillAll" title="Tüm bekleyen fotoğrafları okuyup formu doldurur; sefer/cari işlemez">🤖 Hepsini oku (forma doldur)</button><button type="button" id="irsFuelGo" title="İşaretli fotoğrafları mazot fişi / km sayacı olarak oku">⛽ İşaretlileri mazot fişi olarak oku</button></span></div>` + pending.map(r => `
+    html += `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:6px 0;"><p style="font-weight:600; margin:0;">Numara bekleyenler (${pending.length})</p><span style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" id="irsOnlyImgAll">📎 İşlenmişlerin görselini topluca ekle</button><button type="button" id="irsAiFillAll" title="Tüm bekleyen fotoğrafları okuyup formu doldurur; sefer/cari işlemez">🤖 Hepsini oku (forma doldur)</button><button type="button" id="irsFuelGo" title="İşaretli fotoğrafları mazot fişi / km sayacı olarak oku">⛽ İşaretlileri mazot fişi olarak oku</button></span></div>` + pending.map(r => `
       <div style="display:flex; gap:14px; padding:14px 0; border-bottom:2px solid #E7EAF0; align-items:flex-start; flex-wrap:wrap;">
         ${bigThumb(r)}
         <div style="flex:1; min-width:300px;">
           <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
           ${r.aiErr ? `<div style="font-size:12px; color:#B42318; margin-top:4px;">⚠ Yapay zeka okuyamadı: ${escapeHtml(r.aiErr)}</div>` : ''}
           ${r.aiNo ? `<div style="font-size:12px; color:#A3660F; margin-top:4px;">🤖 Yapay zeka <b>${escapeHtml(r.aiNo)}</b> okudu ama emin değil, görselden kontrol edip kaydedin.</div>` : ''}
+          <div class="irsVarBox" data-id="${r.id}" style="display:${irsVarMetni(r.aiNo || '') ? 'flex' : 'none'}; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px; padding:8px; border-radius:8px; background:#FFF4E0; border:1px solid #F0C36D;">
+            <span class="irsVarTxt" style="flex:1; min-width:180px; font-size:13px; color:#7A4B06;">${escapeHtml(irsVarMetni(r.aiNo || ''))}</span>
+            <button type="button" class="irsOnlyImgBtn primary-btn" data-id="${r.id}">📎 Sadece görseli ekle</button>
+          </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="text" class="irsNoInput" data-id="${r.id}" value="${escapeHtml(r.aiNo || '')}" placeholder="İrsaliye no" inputmode="numeric" style="flex:1; min-width:120px;" />
             <button type="button" class="irsSaveBtn" data-id="${r.id}" title="Sadece numarayı kaydet, sefer oluşturma">Sadece no kaydet</button>
@@ -10343,6 +10352,29 @@ async function renderIrsInbox() {
     await renderIrsInbox();
   };
   body.querySelectorAll('.irsSaveBtn').forEach(b => b.addEventListener('click', () => save(b.dataset.id)));
+  body.querySelectorAll('.irsOnlyImgBtn').forEach(b => b.addEventListener('click', () => save(b.dataset.id)));
+  body.querySelectorAll('.irsNoInput').forEach(i => i.addEventListener('input', () => {
+    const box = body.querySelector('.irsVarBox[data-id="' + i.dataset.id + '"]'); if (!box) return;
+    const txt = irsVarMetni(i.value.trim());
+    box.querySelector('.irsVarTxt').textContent = txt;
+    box.style.display = txt ? 'flex' : 'none';
+  }));
+  const onlyAll = body.querySelector('#irsOnlyImgAll');
+  if (onlyAll) onlyAll.addEventListener('click', () => {
+    // Yalnızca numarası VE aracı mevcut seferle tutanlar toplu eklenir
+    const list = pending.map(r => {
+      const inp = body.querySelector('.irsNoInput[data-id="' + r.id + '"]');
+      const no = inp ? inp.value.trim() : '';
+      const veh = data.vehicles.find(v => v.name === (body.querySelector('.irsProcVeh[data-id="' + r.id + '"]') || {}).value);
+      return { r, no, ok: !!(no && veh && findIrsConflict(no, null, veh.id)) };
+    }).filter(x => x.ok);
+    if (!list.length) { alert('Numarası ve aracı mevcut bir seferle eşleşen fiş bulunamadı. Fişler okunmadıysa önce "Hepsini oku" deyin; kalanları satırdaki 📎 düğmesiyle tek tek ekleyebilirsiniz.'); return; }
+    showConfirm(list.length + ' görsel mevcut seferlere eklenecek (yeni sefer/cari hareketi oluşmaz): ' + list.map(x => x.no).join(', '), async () => {
+      for (const x of list) { x.r.irsNo = x.no; await irsInboxPut(x.r); }
+      irsInboxMsg = '📎 ' + list.length + ' görsel mevcut seferlere eklendi.';
+      await renderIrsInbox();
+    });
+  });
   const q = (cls, id) => body.querySelector('.' + cls + '[data-id="' + id + '"]');
   const vehByName = n => data.vehicles.find(v => v.name === n);
   const defFor = (name, veh) => {
