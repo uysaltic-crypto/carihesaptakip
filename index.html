@@ -11341,7 +11341,20 @@ document.getElementById('remList').addEventListener('click', e => {
     const manualRange = !!(dFrom || dTo);
     const inRng = d => !manualRange || (!!d && (!dFrom || d >= dFrom) && (!dTo || d <= dTo));
     const exRows = hkExcelRows.filter(r => !manualRange || inRng(r.tarih || r.tarih2));
-    const rangeOnly = !manualRange && document.getElementById('hkRangeOnly').checked;
+    // Tarih aralığı Excel satırlarının tamamını dışarıda bırakıyorsa sebebini ekranda söyle
+  let uyari = document.getElementById('hkRangeWarn');
+  if (!uyari) {
+    uyari = document.createElement('p'); uyari.id = 'hkRangeWarn';
+    uyari.style.cssText = 'color:#C43D33; font-weight:600; font-size:13px;';
+    document.getElementById('hkDateFrom').parentElement.after(uyari);
+  }
+  const tum = hkExcelRows.map(r => r.tarih || r.tarih2).filter(Boolean).sort();
+  uyari.textContent = (manualRange && hkExcelRows.length && !exRows.length)
+    ? 'Excel satırlarının hiçbiri seçtiğiniz tarih aralığına girmiyor. ' + (tum.length
+      ? "Excel'deki tarihler: " + fmtDate(tum[0]) + ' - ' + fmtDate(tum[tum.length - 1]) + '.'
+      : "Excel'deki tarih sütunu okunamadı.") + ' Tarihi değiştirin veya "Temizle"ye basın.'
+    : '';
+  const rangeOnly = !manualRange && document.getElementById('hkRangeOnly').checked;
     const dates = exRows.map(r => r.tarih).filter(Boolean).sort();
     const minD = dates[0] || '', maxD = dates[dates.length - 1] || '';
     const months = new Set(dates.map(d => d.slice(0, 7)));
