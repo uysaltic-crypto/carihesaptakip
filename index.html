@@ -5988,6 +5988,7 @@ function renderTrips() {
         <span class="rem-amt">${fmt(t.price||0)}</span>
         ${(t.irsaliyeNo && window.irsFileIdx && window.irsFileIdx.get(irsNorm(t.irsaliyeNo))) ? `<button class="viewTripIrsBtn" data-no="${escapeHtml(t.irsaliyeNo)}" title="WhatsApp'tan gelen irsaliye görseli">📎 İrsaliye</button>` : ''}
         <button class="editTripBtn" data-id="${t.id}">Düzenle</button>
+        <button class="copyTripBtn" data-id="${t.id}">Kopyala</button>
         <button class="delTripBtn" data-id="${t.id}">Sil</button>
       </div>
     </div>`;
@@ -6003,6 +6004,9 @@ function renderTrips() {
       });
     });
   });
+  list.querySelectorAll('.copyTripBtn').forEach(btn => {
+    btn.addEventListener('click', () => openTripCopy(btn.dataset.id));
+  });
   list.querySelectorAll('.editTripBtn').forEach(btn => {
     btn.addEventListener('click', () => openTripEdit(btn.dataset.id));
   });
@@ -6012,6 +6016,26 @@ function renderTrips() {
 }
 
 let editingTripId = null;
+let copyingTripId = null; // doluysa pencere "kopyala" modundadır
+
+// Çift şoförlü seferler: aynı irsaliyeyi ikinci şoföre de işlemek için
+function openTripCopy(id) {
+  const t = data.trips.find(x => x.id === id);
+  if (!t) return;
+  openTripEdit(id);
+  editingTripId = null;
+  copyingTripId = id;
+  document.querySelector('#tripEditModalOverlay h3').textContent = 'İrsaliyeyi kopyala (2. şoför)';
+  document.getElementById('tripEditDriver').value = '';
+  const no = String(t.irsaliyeNo || '').trim();
+  if (no) {
+    let n = 2;
+    while (data.trips.some(x => irsNorm(x.irsaliyeNo) === irsNorm(no + '-' + n))) n++;
+    document.getElementById('tripEditIrsaliyeNo').value = no + '-' + n;
+  }
+  document.getElementById('tripEditIrsaliyeNo').dispatchEvent(new Event('input'));
+  document.getElementById('tripEditDriver').focus();
+}
 
 function populateTripEditDefSelect() {
   const vehicleId = resolveSearchableId('tripEditVehicle', data.vehicles);
@@ -6029,6 +6053,10 @@ document.getElementById('tripEditVehicle').addEventListener('input', () => {
 
 function openTripEdit(id) {
   editingTripId = id;
+  copyingTripId = null;
+  document.querySelector('#tripEditModalOverlay h3').textContent = 'Seferi düzenle';
+  document.getElementById('tripEditIrsWarning').style.display = 'none';
+  document.getElementById('tripEditIrsaliyeNo').style.borderColor = '';
   const t = data.trips.find(x => x.id === id);
   fillSearchableDatalist('tripEditDriverDatalist', data.drivers);
   setSearchableValue('tripEditDriver', data.drivers, t.driverId);
@@ -6066,7 +6094,10 @@ document.getElementById('tripEditSave').addEventListener('click', () => {
   const vehicleId = resolveSearchableId('tripEditVehicle', data.vehicles);
   const priceVal = document.getElementById('tripEditPrice').value;
   const price = priceVal === '' ? null : parseFloat(priceVal);
-  if (!driverId || !date || !desc) return;
+  if (!driverId || !date || !desc) {
+    if (copyingTripId) alert('Lütfen listeden ikinci şoförü seçin; tarih ve sefer de dolu olmalı.');
+    return;
+  }
   const conflict = findIrsConflict(irsaliyeNo, editingTripId, vehicleId);
   if (conflict) {
     alert(`Bu irsaliye no (${irsaliyeNo}) zaten kullanılmış:\n${fmtDate(conflict.date)} — ${driverVehicleLabelPlain(conflict)}\n\nLütfen farklı bir irsaliye no girin.`);
@@ -6080,7 +6111,13 @@ document.getElementById('tripEditSave').addEventListener('click', () => {
     focusAndSelect('tripEditIrsaliyeNo');
     return;
   }
-  const t = data.trips.find(x => x.id === editingTripId);
+  let t = data.trips.find(x => x.id === editingTripId);
+  if (copyingTripId) {
+    const src = data.trips.find(x => x.id === copyingTripId);
+    t = { id: 'trip_' + Date.now(), pageId: src ? src.pageId : null, linkedTxId: null };
+    data.trips.push(t);
+    copyingTripId = null;
+  }
   t.driverId = driverId; t.irsaliyeNo = irsaliyeNo; t.date = date; t.desc = desc; t.vehicleId = vehicleId; t.price = price;
   upsertTripTx(t);
   save();
