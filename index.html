@@ -4860,6 +4860,28 @@ function computeIrsKontrol() {
   return { tripsWithNo, vehicleGroups, uncovered };
 }
 
+// Atlanan no'ların yanına tahmini tarih: hemen önceki ve sonraki işlenmiş irsaliyelerin tarihleri
+function missingWithDates(nums) {
+  const used = data.trips.map(t => ({ n: parseIrsNoNumeric(t.irsaliyeNo), date: t.date }))
+    .filter(x => x.n !== null && x.date);
+  const runs = [];
+  nums.forEach(n => {
+    const r = runs[runs.length - 1];
+    if (r && n === r.end + 1) r.end = n; else runs.push({ start: n, end: n });
+  });
+  return runs.map(r => {
+    // Başka koçanlardaki uzak numaralar karışmasın diye en fazla bir koçan boyu uzağa bakılır
+    const before = used.filter(x => x.n < r.start && r.start - x.n <= DEFAULT_IRS_PAGE_COUNT).sort((a, b) => b.n - a.n)[0];
+    const after = used.filter(x => x.n > r.end && x.n - r.end <= DEFAULT_IRS_PAGE_COUNT).sort((a, b) => a.n - b.n)[0];
+    const dates = [before, after].filter(Boolean).map(x => x.date).sort();
+    let when = 'tarih tahmin edilemedi';
+    if (dates.length === 2) when = dates[0] === dates[1] ? fmtDate(dates[0]) : fmtDate(dates[0]) + ' ile ' + fmtDate(dates[1]) + ' arası';
+    else if (dates.length === 1) when = fmtDate(dates[0]) + ' civarı';
+    const no = r.start === r.end ? String(r.start) : r.start + '-' + r.end;
+    return escapeHtml(no + ' → ' + when);
+  }).join('<br>');
+}
+
 function updateIrsKontrolBadge() {
   const { vehicleGroups, uncovered } = computeIrsKontrol();
   const total = vehicleGroups.reduce((sum, vg) => sum + vg.segments.reduce((s, seg) => {
@@ -4935,7 +4957,7 @@ function renderIrsaliyeKontrol() {
           <div class="rem-left">
             <div>
               <p class="rem-desc">${seg.gapInfo.min} – ${seg.gapInfo.max} aralığında <b>${seg.gapInfo.skipped.length}</b> no atlanmış
-                <span class="rem-acc" style="color:#C43D33;">${escapeHtml(formatMissingRanges(seg.gapInfo.skipped))}${seg.gapInfo.capped ? ' (aralık çok geniş, sadece ilk ' + IRS_GAP_MAX_RANGE + ' no kontrol edildi)' : ''}</span>
+                <span class="rem-acc" style="color:#C43D33;">${missingWithDates(seg.gapInfo.skipped)}${seg.gapInfo.capped ? ' (aralık çok geniş, sadece ilk ' + IRS_GAP_MAX_RANGE + ' no kontrol edildi)' : ''}</span>
               </p>
             </div>
           </div>
@@ -4984,7 +5006,7 @@ function renderIrsaliyeKontrol() {
           <div class="rem-left">
             <div>
               <p class="rem-desc">${c.min} – ${c.max} arası (${c.count} no işlenmiş, ${escapeHtml(c.drivers.join(', '))}) — <b>${c.missing.length}</b> no atlanmış olabilir
-                <span class="rem-acc" style="color:#C43D33;">${escapeHtml(formatMissingRanges(c.missing))}</span>
+                <span class="rem-acc" style="color:#C43D33;">${missingWithDates(c.missing)}</span>
               </p>
             </div>
           </div>
