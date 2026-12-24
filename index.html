@@ -11462,7 +11462,7 @@ document.getElementById('remList').addEventListener('click', e => {
       // Kırmızı: İğdeli kayıtları (öncelikli), sarı: irsaliye no'su olmayanlar, yeşil: diğer tutmayanlar
     const igdeli = normHdr([r && r.yer, r && r.aciklama, r && r.firma, t && t.desc].filter(Boolean).join(' ')).includes('igdeli');
     const noYok = (r && !r.no) || (t && !normNo(t.irsaliyeNo));
-    const renk = igdeli ? '#F6B5B0' : noYok ? '#FFF29A' : numaraTutuyor(o) ? '' : '#CDEFD6';
+    const renk = igdeli ? '#F6B5B0' : (r && !t) ? '#B7D7F7' : noYok ? '#FFF29A' : numaraTutuyor(o) ? '' : '#CDEFD6';
     const yesil = renk ? ' style="background:' + renk + ';"' : '';
       const ex = r ? td(fd(r.tarih || r.tarih2), sol + tFark) + td(r.no ? e(r.noRaw) : 'no yok') + td(e(r.plaka) || '—', pFark) + td(e(r.aciklama) || '—') + td(e(r.firma) || '—')
         : td("Excel'de yok", sol) + td('—') + td('—') + td('—') + td('—');
@@ -11530,7 +11530,7 @@ document.getElementById('remList').addEventListener('click', e => {
     if (window._hkPage === 2) {
       const list = tumListe(h), box = document.getElementById('hkResult'), tutan = list.filter(numaraTutuyor).length;
       box.classList.remove('hkDayOnly');
-      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Yeşil satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki kayıt, sağda programdaki kayıt. Kırmızı satırlar: İğdeli kayıtları. Sarı satırlar: irsaliye no yok. Yeşil satırlar: numarası tutmayanlar. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
+      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Yeşil satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki kayıt, sağda programdaki kayıt. Kırmızı satırlar: İğdeli kayıtları. Sarı satırlar: irsaliye no yok. Mavi satırlar: Excel'de var, programda yok. Yeşil satırlar: numarası tutmayanlar. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
       return;
     }
     document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
