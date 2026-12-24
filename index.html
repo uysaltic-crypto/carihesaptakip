@@ -11360,7 +11360,7 @@ document.getElementById('remList').addEventListener('click', e => {
       const igdeli = [r && r.aciklama, r && r.firma, t && t.desc].join(' ').toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/Ğ/g, 'G').includes('IGDEL');
       const noYok = (r && !r.no) || (t && !String(t.irsaliyeNo || '').trim());
       const zemin = igdeli ? '#F5A3A3' : noYok ? '#FFF176' : numaraTutuyor(o) ? '' : '#CDEFD6';
-      const yesil = r && !t ? ' style="background:#8FE0A0;"' : zemin ? ' style="background:' + zemin + ';"' : '';
+      const yesil = !r || !t ? ' style="background:#8FE0A0;"' : zemin ? ' style="background:' + zemin + ';"' : '';
       const ex = r ? td(fd(r.tarih || r.tarih2), sol + tFark) + td(r.no ? e(r.noRaw) : 'no yok') + td(e(r.plaka) || '—', pFark) + td(e(r.aciklama) || '—') + td(e(r.firma) || '—')
         : td("Excel'de yok", sol) + td('—') + td('—') + td('—') + td('—');
       const pr = t ? td(fd(t.date), sol + tFark) + td(e(t.irsaliyeNo) || 'no yok') + td(e(pl) || '—', pFark) + td(tripWho(t)) + td(e(t.desc || '') || '—')
@@ -11381,12 +11381,16 @@ document.getElementById('remList').addEventListener('click', e => {
     const prog = new Map();
     (data.trips || []).forEach(t => { const n = normNo(t.irsaliyeNo); if (n) prog.set(n, (prog.get(n) || []).concat(t)); });
     const satirlar = h.ok.filter(o => o.r).concat(h.missingInApp.map(r => ({ r })));
+    // Programda olup Excel'de numarası bulunmayan seferler de eklenir
+    const exNo = new Set(satirlar.map(o => o.r.no).filter(Boolean));
+    const fazla = h.missingInExcel.concat(h.ok.filter(o => o.r && o.r.no && o.t).map(o => o.t))
+      .filter(t => normNo(t.irsaliyeNo) && !exNo.has(normNo(t.irsaliyeNo)));
     return satirlar.map(o => {
       if (!o.r.no) return o;
       const ad = prog.get(o.r.no) || [];
       const t = ad.find(x => x.date === o.r.tarih || x.date === o.r.tarih2) || ad[0];
       return t ? { r: o.r, t } : { r: o.r };
-    }).sort((a, b) => siraTarihi(a).localeCompare(siraTarihi(b)) || siraNo(a).localeCompare(siraNo(b), 'tr', { numeric: true }));
+    }).concat([...new Set(fazla)].map(t => ({ t }))).sort((a, b) => siraTarihi(a).localeCompare(siraTarihi(b)) || siraNo(a).localeCompare(siraNo(b), 'tr', { numeric: true }));
   };
   const durumYazisi = o => numaraTutuyor(o) ? 'Tutuyor' : !o.t ? 'Programda yok' : !o.r ? "Excel'de yok" : o.r.no ? 'Numara farklı' : "Excel'de no yok";
   const sayfaDugmeleri = () => '<div class="hkKeep" style="display:flex; gap:8px; margin:8px 0;">' + [[1, '1. Sayfa: Karşılaştırma'], [2, '2. Sayfa: İrsaliyeler yan yana']].map(([n, ad]) => '<button class="btn" data-hk-page="' + n + '" style="padding:5px 12px; font-size:12.5px;' + ((window._hkPage || 1) === n ? ' font-weight:700; outline:2px solid #3A4657;' : ' opacity:.65;') + '">' + ad + '</button>').join('') + '</div>';
@@ -11437,7 +11441,7 @@ document.getElementById('remList').addEventListener('click', e => {
     if (window._hkPage === 2) {
       const list = tumListe(h), box = document.getElementById('hkResult'), tutan = list.filter(numaraTutuyor).length;
       box.classList.remove('hkDayOnly');
-      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Renkli satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki irsaliye, sağda programdaki aynı numaralı kayıt. Sarı: irsaliye no yok. Kırmızı: İğdeli. Yeşil: Excel'de var, programda yok. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
+      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Renkli satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki irsaliye, sağda programdaki aynı numaralı kayıt. Sarı: irsaliye no yok. Kırmızı: İğdeli. Yeşil: yalnızca Excel'de veya yalnızca programda olanlar. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
       return;
     }
     document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
