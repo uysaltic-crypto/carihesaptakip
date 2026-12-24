@@ -11357,7 +11357,10 @@ document.getElementById('remList').addEventListener('click', e => {
       const r = o.r, t = o.t, pl = t ? h.vehName(t.vehicleId) : '';
       const tFark = r && t && (r.tarih || r.tarih2) && r.tarih !== t.date && r.tarih2 !== t.date ? kirmizi : '';
       const pFark = r && t && normPl(r.plaka) && normPl(pl) && normPl(r.plaka) !== normPl(pl) ? kirmizi : '';
-      const yesil = numaraTutuyor(o) ? '' : ' style="background:#CDEFD6;"';
+      const igdeli = [r && r.aciklama, r && r.firma, t && t.desc].join(' ').toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/Ğ/g, 'G').includes('IGDEL');
+      const noYok = (r && !r.no) || (t && !String(t.irsaliyeNo || '').trim());
+      const zemin = igdeli ? '#F5A3A3' : noYok ? '#FFF176' : numaraTutuyor(o) ? '' : '#CDEFD6';
+      const yesil = zemin ? ' style="background:' + zemin + ';"' : '';
       const ex = r ? td(fd(r.tarih || r.tarih2), sol + tFark) + td(r.no ? e(r.noRaw) : 'no yok') + td(e(r.plaka) || '—', pFark) + td(e(r.aciklama) || '—') + td(e(r.firma) || '—')
         : td("Excel'de yok", sol) + td('—') + td('—') + td('—') + td('—');
       const pr = t ? td(fd(t.date), sol + tFark) + td(e(t.irsaliyeNo) || 'no yok') + td(e(pl) || '—', pFark) + td(tripWho(t)) + td(e(t.desc || '') || '—')
@@ -11424,7 +11427,7 @@ document.getElementById('remList').addEventListener('click', e => {
     if (window._hkPage === 2) {
       const list = tumListe(h), box = document.getElementById('hkResult'), tutan = list.filter(numaraTutuyor).length;
       box.classList.remove('hkDayOnly');
-      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Yeşil satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki kayıt, sağda programdaki kayıt. Yeşil satırlar: irsaliye numarası olmayan veya tutmayanlar. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
+      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Renkli satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki kayıt, sağda programdaki kayıt. Sarı: irsaliye no yok. Kırmızı: İğdeli. Yeşil: numarası tutmayanlar. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
       return;
     }
     document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
