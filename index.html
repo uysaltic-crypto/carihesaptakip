@@ -735,7 +735,7 @@
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
         <input type="file" id="hkFile" accept=".xlsx,.xls,.csv" multiple />
         <label style="font-size:12px; color:#3A4657;">Tarih aralığı: <input type="date" id="hkDateFrom" /> – <input type="date" id="hkDateTo" /> <button class="btn" type="button" id="hkDateClear">Temizle</button></label>
-        <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in ayındaki seferleri karşılaştır (ay bazlı)</label>
+        <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in tarih aralığındaki seferleri karşılaştır (±2 gün)</label>
         <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkCiciOnly" checked /> Programda sadece sefer adında "CİCİ" geçenleri karşılaştır</label>
         <button class="btn" id="hkExportBtn" style="display:none;">Sonucu Excel'e aktar</button>
         <button class="btn" id="hkExportDayBtn" style="display:none;">Sadece gün bazlı raporu aktar</button>
@@ -11340,27 +11340,17 @@ document.getElementById('remList').addEventListener('click', e => {
     const dFrom = (document.getElementById('hkDateFrom') || {}).value || '', dTo = (document.getElementById('hkDateTo') || {}).value || '';
     const manualRange = !!(dFrom || dTo);
     const inRng = d => !manualRange || (!!d && (!dFrom || d >= dFrom) && (!dTo || d <= dTo));
-    const exRows = hkExcelRows.filter(r => !manualRange || inRng(r.tarih || r.tarih2));
-    // Tarih aralığı Excel satırlarının tamamını dışarıda bırakıyorsa sebebini ekranda söyle
-  let uyari = document.getElementById('hkRangeWarn');
-  if (!uyari) {
-    uyari = document.createElement('p'); uyari.id = 'hkRangeWarn';
-    uyari.style.cssText = 'color:#C43D33; font-weight:600; font-size:13px;';
-    document.getElementById('hkDateFrom').parentElement.after(uyari);
-  }
-  const tum = hkExcelRows.map(r => r.tarih || r.tarih2).filter(Boolean).sort();
-  uyari.textContent = (manualRange && hkExcelRows.length && !exRows.length)
-    ? 'Excel satırlarının hiçbiri seçtiğiniz tarih aralığına girmiyor. ' + (tum.length
-      ? "Excel'deki tarihler: " + fmtDate(tum[0]) + ' - ' + fmtDate(tum[tum.length - 1]) + '.'
-      : "Excel'deki tarih sütunu okunamadı.") + ' Tarihi değiştirin veya "Temizle"ye basın.'
-    : '';
-  const rangeOnly = !manualRange && document.getElementById('hkRangeOnly').checked;
+    const exRows = hkExcelRows.slice();
+  const HK_TOL = 2; // gün toleransı
+  const gunFark = (a, b) => a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 86400000 : 99;
+  const enYakin = (r, d) => Math.min(gunFark(d, r.tarih), gunFark(d, r.tarih2));
+    const rangeOnly = !manualRange && document.getElementById('hkRangeOnly').checked;
     const dates = exRows.map(r => r.tarih).filter(Boolean).sort();
     const minD = dates[0] || '', maxD = dates[dates.length - 1] || '';
     const months = new Set(dates.map(d => d.slice(0, 7)));
     const vehName = id => { const v = data.vehicles.find(x => x.id === id); return v ? v.name : ''; };
     const ciciOnly = document.getElementById('hkCiciOnly').checked;
-    const trips = (data.trips || []).filter(t => inRng(t.date) && normNo(t.irsaliyeNo) && (!ciciOnly || fkNormName(t.desc).includes('cici')));
+    const trips = (data.trips || []).filter(t => normNo(t.irsaliyeNo) && (!ciciOnly || fkNormName(t.desc).includes('cici')));
     const tripsByNo = new Map();
     trips.forEach(t => { const k = normNo(t.irsaliyeNo); if (!tripsByNo.has(k)) tripsByNo.set(k, []); tripsByNo.get(k).push(t); });
     const exByNo = new Map();
@@ -11398,16 +11388,16 @@ document.getElementById('remList').addEventListener('click', e => {
     const sutIds = new Set();
     exRows.filter(r => r.sut).forEach(r => missingInApp.push(r));
     const missingInExcel = trips.filter(t => !isIst(t) && !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
-      (!rangeOnly || !months.size || months.has(String(t.date || '').slice(0, 7))));
+      inRng(t.date) &&
+    (!rangeOnly || !minD || ((Date.parse(t.date) >= Date.parse(minD) - HK_TOL * 86400000) && (Date.parse(t.date) <= Date.parse(maxD) + HK_TOL * 86400000))));
     // Numarası tutmasa da aynı gün + aynı araç + aynı yer ise eşleşmiş say (birebir)
     const yerNos = new Set();
     const yerKel = m => String(m || '').split(/[^0-9A-Za-zÇĞİÖŞÜçğıöşü]+/).map(w => normHdr(w)).filter(w => w.length >= 4 && !['sefer', 'kirkayak', 'cici', 'fatura', 'birligi', 'salihli', 'sinirli', 'sorumlu', 'cevre', 'koyleri', 'ureticileri', 'mustahsilleri', 'iktisadi', 'isletmesi', 'limited', 'sirketi', 'ticaret', 'tarimsal', 'kalkinma', 'kooperatifi'].includes(w));
-    const gunFark = (a, b) => a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 86400000 : 99;
-    // önce aynı gün, sonra ±1 gün
-    [0, 1].forEach(tol => missingInApp.slice().forEach(r => {
+        // önce aynı gün, sonra ±1, sonra ±2 gün
+    [0, 1, 2].forEach(tol => missingInApp.slice().forEach(r => {
       const exKel = new Set(yerKel(r.yer || (r.aciklama + ' ' + r.firma)));
       const t = (data.trips || []).find(t => !isIst(t) && !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
-        (!ciciOnly || fkNormName(t.desc).includes('cici')) && inRng(t.date) &&
+        (!ciciOnly || fkNormName(t.desc).includes('cici')) &&
         normPl(vehName(t.vehicleId)) === normPl(r.plaka) && Math.min(gunFark(t.date, r.tarih), gunFark(t.date, r.tarih2)) <= tol &&
         yerKel(t.desc).some(w => exKel.has(w)));
       if (!t) return;
@@ -11415,7 +11405,7 @@ document.getElementById('remList').addEventListener('click', e => {
       missingInApp.splice(missingInApp.indexOf(r), 1);
       const i = missingInExcel.indexOf(t); if (i !== -1) missingInExcel.splice(i, 1);
     }));
-    const sameDay = (r, t) => normPl(r.plaka) && normPl(r.plaka) === normPl(vehName(t.vehicleId)) && (r.tarih === t.date || r.tarih2 === t.date);
+    const sameDay = (r, t) => normPl(r.plaka) && normPl(r.plaka) === normPl(vehName(t.vehicleId)) && enYakin(r, t.date) <= HK_TOL;
     const exNoForTrip = new Map(), progNoForRow = new Map();
     missingInExcel.forEach(t => exNoForTrip.set(t.id, missingInApp.filter(r => sameDay(r, t)).map(r => r.noRaw).join(', ')));
     missingInApp.forEach(r => progNoForRow.set(r, missingInExcel.filter(t => sameDay(r, t)).map(t => t.irsaliyeNo).join(', ')));
@@ -11467,7 +11457,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const kirmizi = 'color:#C43D33; font-weight:700;';
     const rows = list.map((o, i) => {
       const r = o.r, t = o.t, pl = t ? h.vehName(t.vehicleId) : '';
-      const tFark = r && t && (r.tarih || r.tarih2) && r.tarih !== t.date && r.tarih2 !== t.date ? kirmizi : '';
+      const tFark = r && t && (r.tarih || r.tarih2) && Math.min(...[r.tarih, r.tarih2].filter(Boolean).map(d => Math.abs(Date.parse(d) - Date.parse(t.date)) / 86400000)) > 2 ? kirmizi : '';
       const pFark = r && t && normPl(r.plaka) && normPl(pl) && normPl(r.plaka) !== normPl(pl) ? kirmizi : '';
       const yesil = numaraTutuyor(o) ? '' : ' style="background:#CDEFD6;"';
       const ex = r ? td(fd(r.tarih || r.tarih2), sol + tFark) + td(r.no ? e(r.noRaw) : 'no yok') + td(e(r.plaka) || '—', pFark) + td(e(r.aciklama) || '—') + td(e(r.firma) || '—')
