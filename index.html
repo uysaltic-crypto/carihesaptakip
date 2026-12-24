@@ -735,7 +735,7 @@
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
         <input type="file" id="hkFile" accept=".xlsx,.xls,.csv" multiple />
         <label style="font-size:12px; color:#3A4657;">Tarih aralığı: <input type="date" id="hkDateFrom" /> – <input type="date" id="hkDateTo" /> <button class="btn" type="button" id="hkDateClear">Temizle</button></label>
-        <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in tarih aralığındaki seferleri karşılaştır (±2 gün)</label>
+        <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkRangeOnly" checked /> Sadece Excel'in ayındaki seferleri karşılaştır (ay bazlı)</label>
         <label style="font-size:12px; color:#3A4657;"><input type="checkbox" id="hkCiciOnly" checked /> Programda sadece sefer adında "CİCİ" geçenleri karşılaştır</label>
         <button class="btn" id="hkExportBtn" style="display:none;">Sonucu Excel'e aktar</button>
         <button class="btn" id="hkExportDayBtn" style="display:none;">Sadece gün bazlı raporu aktar</button>
@@ -4860,28 +4860,6 @@ function computeIrsKontrol() {
   return { tripsWithNo, vehicleGroups, uncovered };
 }
 
-// Atlanan no'ların yanına tahmini tarih: hemen önceki ve sonraki işlenmiş irsaliyelerin tarihleri
-function missingWithDates(nums) {
-  const used = data.trips.map(t => ({ n: parseIrsNoNumeric(t.irsaliyeNo), date: t.date }))
-    .filter(x => x.n !== null && x.date);
-  const runs = [];
-  nums.forEach(n => {
-    const r = runs[runs.length - 1];
-    if (r && n === r.end + 1) r.end = n; else runs.push({ start: n, end: n });
-  });
-  return runs.map(r => {
-    // Başka koçanlardaki uzak numaralar karışmasın diye en fazla bir koçan boyu uzağa bakılır
-    const before = used.filter(x => x.n < r.start && r.start - x.n <= DEFAULT_IRS_PAGE_COUNT).sort((a, b) => b.n - a.n)[0];
-    const after = used.filter(x => x.n > r.end && x.n - r.end <= DEFAULT_IRS_PAGE_COUNT).sort((a, b) => a.n - b.n)[0];
-    const dates = [before, after].filter(Boolean).map(x => x.date).sort();
-    let when = 'tarih tahmin edilemedi';
-    if (dates.length === 2) when = dates[0] === dates[1] ? fmtDate(dates[0]) : fmtDate(dates[0]) + ' ile ' + fmtDate(dates[1]) + ' arası';
-    else if (dates.length === 1) when = fmtDate(dates[0]) + ' civarı';
-    const no = r.start === r.end ? String(r.start) : r.start + '-' + r.end;
-    return escapeHtml(no + ' → ' + when);
-  }).join('<br>');
-}
-
 function updateIrsKontrolBadge() {
   const { vehicleGroups, uncovered } = computeIrsKontrol();
   const total = vehicleGroups.reduce((sum, vg) => sum + vg.segments.reduce((s, seg) => {
@@ -4957,7 +4935,7 @@ function renderIrsaliyeKontrol() {
           <div class="rem-left">
             <div>
               <p class="rem-desc">${seg.gapInfo.min} – ${seg.gapInfo.max} aralığında <b>${seg.gapInfo.skipped.length}</b> no atlanmış
-                <span class="rem-acc" style="color:#C43D33;">${missingWithDates(seg.gapInfo.skipped)}${seg.gapInfo.capped ? ' (aralık çok geniş, sadece ilk ' + IRS_GAP_MAX_RANGE + ' no kontrol edildi)' : ''}</span>
+                <span class="rem-acc" style="color:#C43D33;">${escapeHtml(formatMissingRanges(seg.gapInfo.skipped))}${seg.gapInfo.capped ? ' (aralık çok geniş, sadece ilk ' + IRS_GAP_MAX_RANGE + ' no kontrol edildi)' : ''}</span>
               </p>
             </div>
           </div>
@@ -5006,7 +4984,7 @@ function renderIrsaliyeKontrol() {
           <div class="rem-left">
             <div>
               <p class="rem-desc">${c.min} – ${c.max} arası (${c.count} no işlenmiş, ${escapeHtml(c.drivers.join(', '))}) — <b>${c.missing.length}</b> no atlanmış olabilir
-                <span class="rem-acc" style="color:#C43D33;">${missingWithDates(c.missing)}</span>
+                <span class="rem-acc" style="color:#C43D33;">${escapeHtml(formatMissingRanges(c.missing))}</span>
               </p>
             </div>
           </div>
@@ -6010,7 +5988,6 @@ function renderTrips() {
         <span class="rem-amt">${fmt(t.price||0)}</span>
         ${(t.irsaliyeNo && window.irsFileIdx && window.irsFileIdx.get(irsNorm(t.irsaliyeNo))) ? `<button class="viewTripIrsBtn" data-no="${escapeHtml(t.irsaliyeNo)}" title="WhatsApp'tan gelen irsaliye görseli">📎 İrsaliye</button>` : ''}
         <button class="editTripBtn" data-id="${t.id}">Düzenle</button>
-        <button class="copyTripBtn" data-id="${t.id}">Kopyala</button>
         <button class="delTripBtn" data-id="${t.id}">Sil</button>
       </div>
     </div>`;
@@ -6026,9 +6003,6 @@ function renderTrips() {
       });
     });
   });
-  list.querySelectorAll('.copyTripBtn').forEach(btn => {
-    btn.addEventListener('click', () => openTripCopy(btn.dataset.id));
-  });
   list.querySelectorAll('.editTripBtn').forEach(btn => {
     btn.addEventListener('click', () => openTripEdit(btn.dataset.id));
   });
@@ -6038,26 +6012,6 @@ function renderTrips() {
 }
 
 let editingTripId = null;
-let copyingTripId = null; // doluysa pencere "kopyala" modundadır
-
-// Çift şoförlü seferler: aynı irsaliyeyi ikinci şoföre de işlemek için
-function openTripCopy(id) {
-  const t = data.trips.find(x => x.id === id);
-  if (!t) return;
-  openTripEdit(id);
-  editingTripId = null;
-  copyingTripId = id;
-  document.querySelector('#tripEditModalOverlay h3').textContent = 'İrsaliyeyi kopyala (2. şoför)';
-  document.getElementById('tripEditDriver').value = '';
-  const no = String(t.irsaliyeNo || '').trim();
-  if (no) {
-    let n = 2;
-    while (data.trips.some(x => irsNorm(x.irsaliyeNo) === irsNorm(no + '-' + n))) n++;
-    document.getElementById('tripEditIrsaliyeNo').value = no + '-' + n;
-  }
-  document.getElementById('tripEditIrsaliyeNo').dispatchEvent(new Event('input'));
-  document.getElementById('tripEditDriver').focus();
-}
 
 function populateTripEditDefSelect() {
   const vehicleId = resolveSearchableId('tripEditVehicle', data.vehicles);
@@ -6075,10 +6029,6 @@ document.getElementById('tripEditVehicle').addEventListener('input', () => {
 
 function openTripEdit(id) {
   editingTripId = id;
-  copyingTripId = null;
-  document.querySelector('#tripEditModalOverlay h3').textContent = 'Seferi düzenle';
-  document.getElementById('tripEditIrsWarning').style.display = 'none';
-  document.getElementById('tripEditIrsaliyeNo').style.borderColor = '';
   const t = data.trips.find(x => x.id === id);
   fillSearchableDatalist('tripEditDriverDatalist', data.drivers);
   setSearchableValue('tripEditDriver', data.drivers, t.driverId);
@@ -6116,10 +6066,7 @@ document.getElementById('tripEditSave').addEventListener('click', () => {
   const vehicleId = resolveSearchableId('tripEditVehicle', data.vehicles);
   const priceVal = document.getElementById('tripEditPrice').value;
   const price = priceVal === '' ? null : parseFloat(priceVal);
-  if (!driverId || !date || !desc) {
-    if (copyingTripId) alert('Lütfen listeden ikinci şoförü seçin; tarih ve sefer de dolu olmalı.');
-    return;
-  }
+  if (!driverId || !date || !desc) return;
   const conflict = findIrsConflict(irsaliyeNo, editingTripId, vehicleId);
   if (conflict) {
     alert(`Bu irsaliye no (${irsaliyeNo}) zaten kullanılmış:\n${fmtDate(conflict.date)} — ${driverVehicleLabelPlain(conflict)}\n\nLütfen farklı bir irsaliye no girin.`);
@@ -6133,13 +6080,7 @@ document.getElementById('tripEditSave').addEventListener('click', () => {
     focusAndSelect('tripEditIrsaliyeNo');
     return;
   }
-  let t = data.trips.find(x => x.id === editingTripId);
-  if (copyingTripId) {
-    const src = data.trips.find(x => x.id === copyingTripId);
-    t = { id: 'trip_' + Date.now(), pageId: src ? src.pageId : null, linkedTxId: null };
-    data.trips.push(t);
-    copyingTripId = null;
-  }
+  const t = data.trips.find(x => x.id === editingTripId);
   t.driverId = driverId; t.irsaliyeNo = irsaliyeNo; t.date = date; t.desc = desc; t.vehicleId = vehicleId; t.price = price;
   upsertTripTx(t);
   save();
@@ -6554,8 +6495,7 @@ function computeVehicleConsumption(vehicleId) {
   const perKmValues = [];
   for (let i = 1; i < series.length; i++) {
     const segKm = series[i].km - series[i-1].km;
-    // Hatalı/çift kayıtlar ortalamayı bozmasın: 50 km altı veya 1 km'de 1,5 lt üstü aralıklar sayılmaz
-    if (segKm >= 50 && series[i].liters && series[i].liters / segKm <= 1.5) {
+    if (segKm > 0 && series[i].liters) {
       perKmValues.push(series[i].liters / segKm);
     }
   }
@@ -8979,13 +8919,7 @@ function renderInvImport() {
         // "carilere hareket de işle" işaretliyse cariye hareket olarak eklenebilir.
         item._pendEntries = null; item._lockedAcc = null;
         if (doCari && st.kind === 'dup') {
-          // Bağlantı numarası kalmış ama cari hareketi artık yoksa fatura yine "işlenmemiş" sayılır
-          const allTx = Object.values(data.transactions).flat();
-          const txVar = id => !!id && allTx.some(t => t.id === id);
-          const pend = dupEntries.filter(e => !txVar(e.fromTxId) && !txVar(e.linkedTxId));
-          // Başka bir caride duruyorsa hangi caride olduğunu göster
-          const baska = data.accounts.find(a => (data.transactions[a.id] || []).some(t => dupEntries.some(e => t.id === e.linkedTxId || t.id === e.fromTxId)));
-          if (baska) st = { kind: 'dup', label: 'Zaten var — "' + baska.name + '" carisinde' };
+          const pend = dupEntries.filter(e => !e.fromTxId && !e.linkedTxId);
           if (pend.length > 0) {
             const locked = pend.find(e => e.accountId && data.accounts.some(a => a.id === e.accountId));
             const target = locked ? locked.accountId : ((item.choice && item.choice !== '__none__') ? item.choice : null);
@@ -9218,7 +9152,6 @@ document.getElementById('invImportConfirm').addEventListener('click', async () =
     (item._pendEntries || []).forEach(e => {
       e.accountId = accId;
       e.noCariTx = false;
-      e.fromTxId = null; // silinmiş harekete ait eski bağlantı
       upsertCariTxFromTaxEntry(e);
       if (e.linkedTxId) added++;
     });
@@ -10295,11 +10228,6 @@ window.enterNextField = function (e, selector, root) {
   };
   setTimeout(go, 0);
 };
-// Bu irsaliye no daha önce sefere işlenmişse bilgi metni döndürür (yoksa boş)
-function irsVarMetni(no) {
-  const t = no ? irsTripsFor(no) : [];
-  return t.length ? 'Bu numara zaten işlenmiş: ' + t.map(x => fmtDate(x.date) + ' — ' + driverVehicleLabelPlain(x)).join(' | ') : '';
-}
 async function renderIrsInbox() {
   irsFreeUrls();
   const all = (await irsReloadIdx()).sort((a, b) => b.sharedAt - a.sharedAt);
@@ -10321,17 +10249,13 @@ async function renderIrsInbox() {
   let html = '';
   if (!all.length) html = '<div class="empty">Henüz paylaşımdan gelen irsaliye yok.</div>';
   if (pending.length) {
-    html += `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:6px 0;"><p style="font-weight:600; margin:0;">Numara bekleyenler (${pending.length})</p><span style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" id="irsOnlyImgAll">📎 İşlenmişlerin görselini topluca ekle</button><button type="button" id="irsAiFillAll" title="Tüm bekleyen fotoğrafları okuyup formu doldurur; sefer/cari işlemez">🤖 Hepsini oku (forma doldur)</button><button type="button" id="irsFuelGo" title="İşaretli fotoğrafları mazot fişi / km sayacı olarak oku">⛽ İşaretlileri mazot fişi olarak oku</button></span></div>` + pending.map(r => `
+    html += `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:6px 0;"><p style="font-weight:600; margin:0;">Numara bekleyenler (${pending.length})</p><span style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" id="irsAiFillAll" title="Tüm bekleyen fotoğrafları okuyup formu doldurur; sefer/cari işlemez">🤖 Hepsini oku (forma doldur)</button><button type="button" id="irsFuelGo" title="İşaretli fotoğrafları mazot fişi / km sayacı olarak oku">⛽ İşaretlileri mazot fişi olarak oku</button></span></div>` + pending.map(r => `
       <div style="display:flex; gap:14px; padding:14px 0; border-bottom:2px solid #E7EAF0; align-items:flex-start; flex-wrap:wrap;">
         ${bigThumb(r)}
         <div style="flex:1; min-width:300px;">
           <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
           ${r.aiErr ? `<div style="font-size:12px; color:#B42318; margin-top:4px;">⚠ Yapay zeka okuyamadı: ${escapeHtml(r.aiErr)}</div>` : ''}
           ${r.aiNo ? `<div style="font-size:12px; color:#A3660F; margin-top:4px;">🤖 Yapay zeka <b>${escapeHtml(r.aiNo)}</b> okudu ama emin değil, görselden kontrol edip kaydedin.</div>` : ''}
-          <div class="irsVarBox" data-id="${r.id}" style="display:${irsVarMetni(r.aiNo || '') ? 'flex' : 'none'}; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px; padding:8px; border-radius:8px; background:#FFF4E0; border:1px solid #F0C36D;">
-            <span class="irsVarTxt" style="flex:1; min-width:180px; font-size:13px; color:#7A4B06;">${escapeHtml(irsVarMetni(r.aiNo || ''))}</span>
-            <button type="button" class="irsOnlyImgBtn primary-btn" data-id="${r.id}">📎 Sadece görseli ekle</button>
-          </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="text" class="irsNoInput" data-id="${r.id}" value="${escapeHtml(r.aiNo || '')}" placeholder="İrsaliye no" inputmode="numeric" style="flex:1; min-width:120px;" />
             <button type="button" class="irsSaveBtn" data-id="${r.id}" title="Sadece numarayı kaydet, sefer oluşturma">Sadece no kaydet</button>
@@ -10419,29 +10343,6 @@ async function renderIrsInbox() {
     await renderIrsInbox();
   };
   body.querySelectorAll('.irsSaveBtn').forEach(b => b.addEventListener('click', () => save(b.dataset.id)));
-  body.querySelectorAll('.irsOnlyImgBtn').forEach(b => b.addEventListener('click', () => save(b.dataset.id)));
-  body.querySelectorAll('.irsNoInput').forEach(i => i.addEventListener('input', () => {
-    const box = body.querySelector('.irsVarBox[data-id="' + i.dataset.id + '"]'); if (!box) return;
-    const txt = irsVarMetni(i.value.trim());
-    box.querySelector('.irsVarTxt').textContent = txt;
-    box.style.display = txt ? 'flex' : 'none';
-  }));
-  const onlyAll = body.querySelector('#irsOnlyImgAll');
-  if (onlyAll) onlyAll.addEventListener('click', () => {
-    // Yalnızca numarası VE aracı mevcut seferle tutanlar toplu eklenir
-    const list = pending.map(r => {
-      const inp = body.querySelector('.irsNoInput[data-id="' + r.id + '"]');
-      const no = inp ? inp.value.trim() : '';
-      const veh = data.vehicles.find(v => v.name === (body.querySelector('.irsProcVeh[data-id="' + r.id + '"]') || {}).value);
-      return { r, no, ok: !!(no && veh && findIrsConflict(no, null, veh.id)) };
-    }).filter(x => x.ok);
-    if (!list.length) { alert('Numarası ve aracı mevcut bir seferle eşleşen fiş bulunamadı. Fişler okunmadıysa önce "Hepsini oku" deyin; kalanları satırdaki 📎 düğmesiyle tek tek ekleyebilirsiniz.'); return; }
-    showConfirm(list.length + ' görsel mevcut seferlere eklenecek (yeni sefer/cari hareketi oluşmaz): ' + list.map(x => x.no).join(', '), async () => {
-      for (const x of list) { x.r.irsNo = x.no; await irsInboxPut(x.r); }
-      irsInboxMsg = '📎 ' + list.length + ' görsel mevcut seferlere eklendi.';
-      await renderIrsInbox();
-    });
-  });
   const q = (cls, id) => body.querySelector('.' + cls + '[data-id="' + id + '"]');
   const vehByName = n => data.vehicles.find(v => v.name === n);
   const defFor = (name, veh) => {
@@ -11340,17 +11241,14 @@ document.getElementById('remList').addEventListener('click', e => {
     const dFrom = (document.getElementById('hkDateFrom') || {}).value || '', dTo = (document.getElementById('hkDateTo') || {}).value || '';
     const manualRange = !!(dFrom || dTo);
     const inRng = d => !manualRange || (!!d && (!dFrom || d >= dFrom) && (!dTo || d <= dTo));
-    const exRows = hkExcelRows.slice();
-  const HK_TOL = 2; // gün toleransı
-  const gunFark = (a, b) => a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 86400000 : 99;
-  const enYakin = (r, d) => Math.min(gunFark(d, r.tarih), gunFark(d, r.tarih2));
+    const exRows = hkExcelRows.filter(r => !manualRange || inRng(r.tarih || r.tarih2));
     const rangeOnly = !manualRange && document.getElementById('hkRangeOnly').checked;
     const dates = exRows.map(r => r.tarih).filter(Boolean).sort();
     const minD = dates[0] || '', maxD = dates[dates.length - 1] || '';
     const months = new Set(dates.map(d => d.slice(0, 7)));
     const vehName = id => { const v = data.vehicles.find(x => x.id === id); return v ? v.name : ''; };
     const ciciOnly = document.getElementById('hkCiciOnly').checked;
-    const trips = (data.trips || []).filter(t => normNo(t.irsaliyeNo) && (!ciciOnly || fkNormName(t.desc).includes('cici')));
+    const trips = (data.trips || []).filter(t => inRng(t.date) && normNo(t.irsaliyeNo) && (!ciciOnly || fkNormName(t.desc).includes('cici')));
     const tripsByNo = new Map();
     trips.forEach(t => { const k = normNo(t.irsaliyeNo); if (!tripsByNo.has(k)) tripsByNo.set(k, []); tripsByNo.get(k).push(t); });
     const exByNo = new Map();
@@ -11388,16 +11286,16 @@ document.getElementById('remList').addEventListener('click', e => {
     const sutIds = new Set();
     exRows.filter(r => r.sut).forEach(r => missingInApp.push(r));
     const missingInExcel = trips.filter(t => !isIst(t) && !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
-      inRng(t.date) &&
-    (!rangeOnly || !minD || ((Date.parse(t.date) >= Date.parse(minD) - HK_TOL * 86400000) && (Date.parse(t.date) <= Date.parse(maxD) + HK_TOL * 86400000))));
+      (!rangeOnly || !months.size || months.has(String(t.date || '').slice(0, 7))));
     // Numarası tutmasa da aynı gün + aynı araç + aynı yer ise eşleşmiş say (birebir)
     const yerNos = new Set();
     const yerKel = m => String(m || '').split(/[^0-9A-Za-zÇĞİÖŞÜçğıöşü]+/).map(w => normHdr(w)).filter(w => w.length >= 4 && !['sefer', 'kirkayak', 'cici', 'fatura', 'birligi', 'salihli', 'sinirli', 'sorumlu', 'cevre', 'koyleri', 'ureticileri', 'mustahsilleri', 'iktisadi', 'isletmesi', 'limited', 'sirketi', 'ticaret', 'tarimsal', 'kalkinma', 'kooperatifi'].includes(w));
-        // önce aynı gün, sonra ±1, sonra ±2 gün
-    [0, 1, 2].forEach(tol => missingInApp.slice().forEach(r => {
+    const gunFark = (a, b) => a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 86400000 : 99;
+    // önce aynı gün, sonra ±1 gün
+    [0, 1].forEach(tol => missingInApp.slice().forEach(r => {
       const exKel = new Set(yerKel(r.yer || (r.aciklama + ' ' + r.firma)));
       const t = (data.trips || []).find(t => !isIst(t) && !matchedTripIds.has(t.id) && !exByNo.has(normNo(t.irsaliyeNo)) &&
-        (!ciciOnly || fkNormName(t.desc).includes('cici')) &&
+        (!ciciOnly || fkNormName(t.desc).includes('cici')) && inRng(t.date) &&
         normPl(vehName(t.vehicleId)) === normPl(r.plaka) && Math.min(gunFark(t.date, r.tarih), gunFark(t.date, r.tarih2)) <= tol &&
         yerKel(t.desc).some(w => exKel.has(w)));
       if (!t) return;
@@ -11405,7 +11303,7 @@ document.getElementById('remList').addEventListener('click', e => {
       missingInApp.splice(missingInApp.indexOf(r), 1);
       const i = missingInExcel.indexOf(t); if (i !== -1) missingInExcel.splice(i, 1);
     }));
-    const sameDay = (r, t) => normPl(r.plaka) && normPl(r.plaka) === normPl(vehName(t.vehicleId)) && enYakin(r, t.date) <= HK_TOL;
+    const sameDay = (r, t) => normPl(r.plaka) && normPl(r.plaka) === normPl(vehName(t.vehicleId)) && (r.tarih === t.date || r.tarih2 === t.date);
     const exNoForTrip = new Map(), progNoForRow = new Map();
     missingInExcel.forEach(t => exNoForTrip.set(t.id, missingInApp.filter(r => sameDay(r, t)).map(r => r.noRaw).join(', ')));
     missingInApp.forEach(r => progNoForRow.set(r, missingInExcel.filter(t => sameDay(r, t)).map(t => t.irsaliyeNo).join(', ')));
@@ -11457,22 +11355,18 @@ document.getElementById('remList').addEventListener('click', e => {
     const kirmizi = 'color:#C43D33; font-weight:700;';
     const rows = list.map((o, i) => {
       const r = o.r, t = o.t, pl = t ? h.vehName(t.vehicleId) : '';
-      const tFark = r && t && (r.tarih || r.tarih2) && Math.min(...[r.tarih, r.tarih2].filter(Boolean).map(d => Math.abs(Date.parse(d) - Date.parse(t.date)) / 86400000)) > 2 ? kirmizi : '';
+      const tFark = r && t && (r.tarih || r.tarih2) && r.tarih !== t.date && r.tarih2 !== t.date ? kirmizi : '';
       const pFark = r && t && normPl(r.plaka) && normPl(pl) && normPl(r.plaka) !== normPl(pl) ? kirmizi : '';
-      // Kırmızı: İğdeli kayıtları (öncelikli), sarı: irsaliye no'su olmayanlar, yeşil: diğer tutmayanlar
-    const igdeli = normHdr([r && r.yer, r && r.aciklama, r && r.firma, t && t.desc].filter(Boolean).join(' ')).includes('igdeli');
-    const noYok = (r && !r.no) || (t && !normNo(t.irsaliyeNo));
-    const renk = igdeli ? '#F6B5B0' : (r && !t) ? '#B7D7F7' : noYok ? '#FFF29A' : numaraTutuyor(o) ? '' : '#CDEFD6';
-    const yesil = renk ? ' style="background:' + renk + ';"' : '';
+      const yesil = numaraTutuyor(o) ? '' : ' style="background:#CDEFD6;"';
       const ex = r ? td(fd(r.tarih || r.tarih2), sol + tFark) + td(r.no ? e(r.noRaw) : 'no yok') + td(e(r.plaka) || '—', pFark) + td(e(r.aciklama) || '—') + td(e(r.firma) || '—')
         : td("Excel'de yok", sol) + td('—') + td('—') + td('—') + td('—');
       const pr = t ? td(fd(t.date), sol + tFark) + td(e(t.irsaliyeNo) || 'no yok') + td(e(pl) || '—', pFark) + td(tripWho(t)) + td(e(t.desc || '') || '—')
         : td('Programda yok', sol) + td('—') + td('—') + td('—') + td('—');
       return '<tr' + yesil + '>' + td(i + 1) + ex + pr + '</tr>';
     }).join('');
-    const grup = (t, n, renk) => '<th colspan="' + n + '" style="text-align:center; padding:6px 8px; font-size:13px; background:' + renk + '; color:#1F2A3A;' + sol + '">' + t + '</th>';
+    const grup = (t, n, renk) => '<th colspan="' + n + '" style="text-align:center; padding:6px 8px; font-size:13px; background:' + renk + '; color:' + (renk === '#5B2A86' ? '#fff' : '#1F2A3A') + ';' + sol + '">' + t + '</th>';
     return '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:12px;"><thead>' +
-      '<tr><th></th>' + grup('EXCEL', EX_HEAD.length, '#E3F2E8') + grup('PROGRAM', PR_HEAD.length, '#E4ECFB') + '</tr>' +
+      '<tr><th></th>' + grup('EXCEL', EX_HEAD.length, '#E3F2E8') + grup('PROGRAM', PR_HEAD.length, '#5B2A86') + '</tr>' +
       '<tr>' + th('Sıra') + EX_HEAD.map((t, i) => th(t, i ? '' : sol)).join('') + PR_HEAD.map((t, i) => th(t, i ? '' : sol)).join('') + '</tr>' +
       '</thead><tbody>' + rows + '</tbody></table></div>';
   }
@@ -11530,7 +11424,7 @@ document.getElementById('remList').addEventListener('click', e => {
     if (window._hkPage === 2) {
       const list = tumListe(h), box = document.getElementById('hkResult'), tutan = list.filter(numaraTutuyor).length;
       box.classList.remove('hkDayOnly');
-      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Yeşil satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki kayıt, sağda programdaki kayıt. Kırmızı satırlar: İğdeli kayıtları. Sarı satırlar: irsaliye no yok. Mavi satırlar: Excel'de var, programda yok. Yeşil satırlar: numarası tutmayanlar. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
+      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Yeşil satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki kayıt, sağda programdaki kayıt. Yeşil satırlar: irsaliye numarası olmayan veya tutmayanlar. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
       return;
     }
     document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
@@ -13176,10 +13070,7 @@ document.getElementById('remList').addEventListener('click', e => {
       if (j.tur !== 'mazot-raporu') throw new Error('Bu dosya mazot raporu aktarım dosyası değil.');
       data.vehicles = data.vehicles || []; data.fuelLogs = data.fuelLogs || [];
       var byPlate = {}; data.vehicles.forEach(function (v) { byPlate[np(v.name)] = v; });
-      // En son yüklenen rapor geçerlidir: önceki rapor aktarımları silinir, elle ve fişten girilenler kalır
-      var eski = data.fuelLogs.filter(function (l) { return /^fl_(mr|r26)_/.test(l.id); });
-      var kalan = data.fuelLogs.filter(function (l) { return !/^fl_(mr|r26)_/.test(l.id); });
-      var have = {}; kalan.forEach(function (l) { var k = key(l.vehicleId, l.date, l.liters); have[k] = (have[k] || 0) + 1; });
+      var have = {}; data.fuelLogs.forEach(function (l) { var k = key(l.vehicleId, l.date, l.liters); have[k] = (have[k] || 0) + 1; });
       var newV = [], newL = [], dup = 0;
       j.kayitlar.forEach(function (r, n) {
         var p = np(r.plaka); if (!p || !(r.tl > 0)) return;
@@ -13190,42 +13081,16 @@ document.getElementById('remList').addEventListener('click', e => {
         newL.push({ id: 'fl_mr_' + Date.now().toString(36) + '_' + n, vehicleId: v.id, date: r.tarih, amount: r.tl, liters: r.litre || null, km: r.km || null, partial: false, note: 'Mazot raporu' });
       });
       var ozet = newL.length + ' yeni yakıt kaydı, ' + newV.length + ' yeni araç, ' + dup + ' kayıt zaten var.';
-      if (!newL.length && !(dup && eski.length)) { alert(ozet); return; }
-      if (eski.length) ozet += '\nÖnceki rapordan gelen ' + eski.length + ' kayıt SİLİNECEK.';
+      if (!newL.length) { alert(ozet); return; }
       if (!confirm(ozet + (newV.length ? '\nYeni araçlar: ' + newV.map(function (v) { return v.name; }).join(', ') : '') + '\n\nAktarılsın mı?')) return;
       Array.prototype.push.apply(data.vehicles, newV);
-      data.fuelLogs = kalan.concat(newL);
+      Array.prototype.push.apply(data.fuelLogs, newL);
       save();
       ['renderTxTypeList','renderPayMethodList','updateTabStyles','renderList','renderReminders','updateRemBadge','renderVehicles','updateAlertBanner','renderIrsaliyeler','renderIrsaliyeKontrol','renderTripDefs','renderTrips','renderDrivers','renderFuelLogs','renderFuelReport','renderPerKmCompare','renderMaintenance','renderTyres','renderFiyatKontrol','renderVergiTakibi','renderKasaSummary','renderKasa','renderCheques','updateHareketKontrolBadge','updateIrsKontrolBadge','updateEmptyDataBanner','refreshDetail'].forEach(function (n) { try { if (typeof window[n] === 'function') window[n](); } catch (e) { console.error(n, e); } });
       alert('Aktarıldı: ' + newL.length + ' yakıt kaydı.');
     } catch (e) { alert('Aktarılamadı: ' + e.message); }
     finally { inp.value = ''; }
   };
-})();
-</script>
-<script>
-/* ===== Çift yakıt kayıtlarını temizle (aynı araç, tarih, litre, tutar) ===== */
-(function () {
-  var btn = document.createElement('button');
-  btn.textContent = '🧹 Çift kayıtları temizle';
-  document.querySelector('#yakitView .toolbar').prepend(btn);
-  btn.addEventListener('click', function () {
-    var gruplar = {}, sil = new Set();
-    data.fuelLogs.forEach(function (l) {
-      if (!l.liters) return;
-      var k = [l.vehicleId, l.date, Number(l.liters).toFixed(2), Math.round(l.amount || 0)].join('|');
-      var g = gruplar[k] = gruplar[k] || [];
-      // km'leri belirgin farklıysa ayrı alımdır, silinmez
-      var es = g.find(function (x) { return !x.km || !l.km || Math.abs(x.km - l.km) < 2; });
-      if (!es) { g.push(l); return; }
-      if (!es.km && l.km) { sil.add(es); g[g.indexOf(es)] = l; } else sil.add(l);
-    });
-    if (!sil.size) { alert('Çift kayıt bulunamadı.'); return; }
-    if (!confirm(sil.size + ' çift kayıt silinecek, her alımdan bir tane kalacak. Devam edilsin mi?')) return;
-    data.fuelLogs = data.fuelLogs.filter(function (l) { return !sil.has(l); });
-    save(); renderFuelLogs(); renderVehicles(); renderPerKmCompare();
-    alert(sil.size + ' çift kayıt silindi.');
-  });
 })();
 </script>
 </body>
