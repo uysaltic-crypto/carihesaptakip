@@ -4815,6 +4815,7 @@ function computeIrsKontrol() {
       vehicleName: vehicle ? vehicle.name : 'Araç atanmamış',
       label: `Koçan: ${irsRangeLabel(bk)}${bk.person ? ' — ' + bk.person : ''} (${fmtDate(bk.date)} teslim)`,
       duplicateGroups,
+      refs: inRange,
       gapInfo: { hasRange: hasAnyProcessed, min: range.start, max: range.end, skipped, notYetUsed, capped }
     };
   });
@@ -4854,10 +4855,43 @@ function computeIrsKontrol() {
       return d ? d.name : 'Silinmiş şoför';
     })));
     c.count = c.nums.length;
+    c.refs = uncoveredTrips.filter(x => x.num >= c.min && x.num <= c.max);
   });
   const uncovered = { clusters: uncoveredClusters, totalMissing: uncoveredClusters.reduce((s, c) => s + c.missing.length, 0) };
 
   return { tripsWithNo, vehicleGroups, uncovered };
+}
+
+// Eksik/atlanan numaraların tahmini tarihi: aynı koçandaki bir önceki ve bir sonraki işlenmiş
+// numaranın sefer tarihlerine bakılır. refs = [{ num, trip }]
+function missingDatesHtml(list, refs) {
+  const groups = [];
+  list.forEach(n => {
+    let prev = null, next = null;
+    refs.forEach(x => {
+      if (x.num < n && (prev === null || x.num > prev)) prev = x.num;
+      if (x.num > n && (next === null || x.num < next)) next = x.num;
+    });
+    const last = groups[groups.length - 1];
+    if (last && n === last.to + 1 && last.prev === prev && last.next === next) last.to = n;
+    else groups.push({ from: n, to: n, prev, next });
+  });
+  const datesOf = num => refs.filter(x => x.num === num && x.trip.date).map(x => x.trip.date).sort();
+  return groups.map(g => {
+    const before = g.prev === null ? [] : datesOf(g.prev);
+    const after = g.next === null ? [] : datesOf(g.next);
+    let text = 'tarih tahmin edilemedi';
+    if (before.length && after.length) {
+      const pair = [before[before.length - 1], after[0]].sort();
+      text = pair[0] === pair[1] ? fmtDate(pair[0]) : fmtDate(pair[0]) + ' – ' + fmtDate(pair[1]) + ' arası';
+    } else if (before.length) {
+      text = fmtDate(before[before.length - 1]) + ' veya sonrası';
+    } else if (after.length) {
+      text = fmtDate(after[0]) + ' veya öncesi';
+    }
+    const no = g.from === g.to ? g.from : g.from + '-' + g.to;
+    return '<span style="display:block;"><b>' + no + '</b> → ' + escapeHtml(text) + '</span>';
+  }).join('');
 }
 
 function updateIrsKontrolBadge() {
@@ -4935,7 +4969,7 @@ function renderIrsaliyeKontrol() {
           <div class="rem-left">
             <div>
               <p class="rem-desc">${seg.gapInfo.min} – ${seg.gapInfo.max} aralığında <b>${seg.gapInfo.skipped.length}</b> no atlanmış
-                <span class="rem-acc" style="color:#C43D33;">${escapeHtml(formatMissingRanges(seg.gapInfo.skipped))}${seg.gapInfo.capped ? ' (aralık çok geniş, sadece ilk ' + IRS_GAP_MAX_RANGE + ' no kontrol edildi)' : ''}</span>
+                <span class="rem-acc" style="color:#C43D33;">${missingDatesHtml(seg.gapInfo.skipped, seg.refs)}${seg.gapInfo.capped ? ' (aralık çok geniş, sadece ilk ' + IRS_GAP_MAX_RANGE + ' no kontrol edildi)' : ''}</span>
               </p>
             </div>
           </div>
@@ -4964,7 +4998,7 @@ function renderIrsaliyeKontrol() {
           <div class="rem-left">
             <div>
               <p class="rem-desc">${seg.gapInfo.min} – ${seg.gapInfo.max} aralığında <b>${seg.gapInfo.notYetUsed.length}</b> no eksik / henüz işlenmemiş
-                <span class="rem-acc" style="color:#A3660F;">${escapeHtml(formatMissingRanges(seg.gapInfo.notYetUsed))}${seg.gapInfo.capped ? ' (aralık çok geniş, sadece ilk ' + IRS_GAP_MAX_RANGE + ' no kontrol edildi)' : ''}</span>
+                <span class="rem-acc" style="color:#A3660F;">${missingDatesHtml(seg.gapInfo.notYetUsed, seg.refs)}${seg.gapInfo.capped ? ' (aralık çok geniş, sadece ilk ' + IRS_GAP_MAX_RANGE + ' no kontrol edildi)' : ''}</span>
               </p>
             </div>
           </div>
@@ -4984,7 +5018,7 @@ function renderIrsaliyeKontrol() {
           <div class="rem-left">
             <div>
               <p class="rem-desc">${c.min} – ${c.max} arası (${c.count} no işlenmiş, ${escapeHtml(c.drivers.join(', '))}) — <b>${c.missing.length}</b> no atlanmış olabilir
-                <span class="rem-acc" style="color:#C43D33;">${escapeHtml(formatMissingRanges(c.missing))}</span>
+                <span class="rem-acc" style="color:#C43D33;">${missingDatesHtml(c.missing, c.refs)}</span>
               </p>
             </div>
           </div>
