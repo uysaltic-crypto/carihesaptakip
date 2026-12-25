@@ -10071,7 +10071,7 @@ function irsFindDef(metin, veh) {
 }
 // o: {no, date, driver, veh, td, price, firmAccId, firmAmount}
 function irsIsleCore(o) {
-  const trip = { id: 'trip_' + Date.now(), irsaliyeNo: o.no, driverId: o.driver.id, vehicleId: o.veh.id, date: o.date, desc: o.td.name, price: o.price,
+  const trip = { id: 'trip_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), irsaliyeNo: o.no, driverId: o.driver.id, vehicleId: o.veh.id, date: o.date, desc: o.td.name, price: o.price,
     pageId: (typeof activeSeferPageId !== 'undefined' && activeSeferPageId && activeSeferPageId !== '__ALL__') ? activeSeferPageId : null, linkedTxId: null, firmTxId: null };
   upsertTripTx(trip);
   data.trips.push(trip);
@@ -10349,6 +10349,7 @@ async function renderIrsInbox() {
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <input type="text" class="irsProcDef" data-id="${r.id}" list="irsDefDl" value="${escapeHtml(irsPrefDef(r))}" placeholder="Sefer tanımı..." autocomplete="off" style="flex:1; min-width:160px;" />
             <input type="number" class="irsProcPrice" data-id="${r.id}" value="${(function(){ const n = irsPrefDef(r); if (!n) return ''; const v = irsFindVehicle(r.aiPlaka) || data.vehicles.find(x => x.name === irsPrefVeh(r)); let c = data.tripDefs.filter(t => t.name === n); const k = v ? c.filter(t => (t.category || 'tir') === (v.category || 'tir')) : []; if (k.length) c = k; return (c[0] || {}).price || ''; })()}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
+            <input type="text" class="irsProcDrv2" data-id="${r.id}" list="irsDrvDl" placeholder="➕ 2. şoför (varsa)..." autocomplete="off" style="flex:1; min-width:160px;" />
             <button type="button" class="irsProcBtn primary-btn" data-id="${r.id}">➕ Sefere işle</button>
           </div>
         </div>
@@ -10475,6 +10476,9 @@ async function renderIrsInbox() {
     const veh = vehByName(q('irsProcVeh', id).value);
     const td = defFor(q('irsProcDef', id).value, veh);
     const priceVal = q('irsProcPrice', id).value;
+    const ad2 = q('irsProcDrv2', id).value.trim();
+    const driver2 = data.drivers.find(x => x.name === ad2);
+    if (ad2 && (!driver2 || driver2 === driver)) { alert('2. şoförü listeden, birinciden farklı bir isim olarak seçin.'); return; }
     const missing = [];
     if (!no) missing.push('irsaliye no');
     if (!date) missing.push('tarih');
@@ -10495,11 +10499,13 @@ async function renderIrsInbox() {
     const price = priceVal === '' ? null : parseFloat(priceVal);
     const o = { no, date, driver, veh, td, price };
     const res = irsIsleCore(o);
+    const o2 = driver2 ? { no: no + '-2', date, driver: driver2, veh, td, price } : null;
+    const res2 = o2 ? irsIsleCore(o2) : null;
     r.irsNo = no;
     await irsInboxPut(r);
     save();
     renderTrips(); renderList();
-    irsInboxMsg = irsIsleMesaj(o, res);
+    irsInboxMsg = irsIsleMesaj(o, res) + (o2 ? ' ' + irsIsleMesaj(o2, res2) : '');
     await renderIrsInbox();
   }));
 
