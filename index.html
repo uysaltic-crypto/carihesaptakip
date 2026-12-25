@@ -9846,7 +9846,7 @@ let irsInboxPendingCount = 0;
 let irsInboxMsg = '';
 let irsInboxUrls = [];
 
-function irsNorm(n) { const t = String(n || '').trim(); return t ? irsKeyOf(t) : ''; }
+function irsNorm(n) { const t = String(n || '').trim().replace(/-\d$/, ''); return t ? irsKeyOf(t) : ''; }
 function irsInboxDb() {
   return new Promise((res, rej) => {
     const r = indexedDB.open('cari-hesap-irsaliye-gelen', 1);
@@ -10182,7 +10182,7 @@ async function irsAiOkuIsle() {
           if (mevcut.gorselVar) {
             sonuc.onerildi++; sonuc.notlar.push(no + ': zaten işlenmiş ve görseli var');
             await irsInboxPut(r);
-          } else if (irsOtoBaglanabilir(b, no, r.aiTarih, veh, ayni)) {
+          } else if (new Set(irsTripsFor(no).map(t => t.vehicleId || null)).size === 1) {
             r.aiAuto = true;
             await irsGorselBagla(r, no);
             sonuc.eklendi++;
