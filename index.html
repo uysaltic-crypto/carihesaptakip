@@ -10117,6 +10117,15 @@ function irsDefByText(metin, veh) {
   return best.length === 1 ? best[0] : null;
 }
 function irsPrefDef(r) { const veh = irsFindVehicle(r.aiPlaka) || (irsPrefVeh(r) ? data.vehicles.find(v => v.name === irsPrefVeh(r)) : null); const t = irsDefByText(r.aiUrun, veh); return t ? t.name : ''; }
+// Sefer grubu (data.categories): tanım listesi ve fiyat seçilen gruba göre gelir
+function irsGrupDefs(grup) { return data.tripDefs.filter(t => (t.category || 'tir') === grup); }
+function irsGrupOptions(grup) { return Array.from(new Set(irsGrupDefs(grup).map(t => t.name))).sort((a, b) => a.localeCompare(b, 'tr')).map(n => `<option value="${escapeHtml(n)}"></option>`).join(''); }
+function irsRowInit(r) {
+  const veh = data.vehicles.find(v => v.name === irsPrefVeh(r));
+  const grup = (veh && veh.category) || 'tir';
+  const t = irsDefByText(r.aiUrun, { category: grup });
+  return { grup, def: t ? t.name : '', price: t && t.price ? t.price : '' };
+}
 // Yapay zeka ile bekleyen irsaliyeleri oku; net eşleşenleri cariye işle, kalanları forma öner olarak yaz
 let irsAiBusy = false;
 async function irsAiOkuIsle() {
@@ -10347,11 +10356,14 @@ async function renderIrsInbox() {
             <input type="text" class="irsProcVeh" data-id="${r.id}" list="irsVehDl" value="${escapeHtml(irsPrefVeh(r))}" placeholder="Araç..." autocomplete="off" style="flex:1; min-width:120px;" />
           </div>
           <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-            <input type="text" class="irsProcDef" data-id="${r.id}" list="irsDefDl" value="${escapeHtml(irsPrefDef(r))}" placeholder="Sefer tanımı..." autocomplete="off" style="flex:1; min-width:160px;" />
-            <input type="number" class="irsProcPrice" data-id="${r.id}" value="${(function(){ const n = irsPrefDef(r); if (!n) return ''; const v = irsFindVehicle(r.aiPlaka) || data.vehicles.find(x => x.name === irsPrefVeh(r)); let c = data.tripDefs.filter(t => t.name === n); const k = v ? c.filter(t => (t.category || 'tir') === (v.category || 'tir')) : []; if (k.length) c = k; return (c[0] || {}).price || ''; })()}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
+            <select class="irsProcGrp" data-id="${r.id}" title="Sefer grubu" style="flex:0 0 130px;">${catList().map(c => `<option value="${escapeHtml(c.key)}"${c.key === irsRowInit(r).grup ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select>
+            <input type="text" class="irsProcDef" data-id="${r.id}" list="irsDefDl_${r.id}" value="${escapeHtml(irsRowInit(r).def)}" placeholder="Sefer tanımı..." autocomplete="off" style="flex:1; min-width:160px;" />
+            <datalist id="irsDefDl_${r.id}">${irsGrupOptions(irsRowInit(r).grup)}</datalist>
+            <input type="number" class="irsProcPrice" data-id="${r.id}" value="${irsRowInit(r).price}" placeholder="Hakediş" step="0.01" style="flex:0 0 110px;" />
             <input type="text" class="irsProcDrv2" data-id="${r.id}" list="irsDrvDl" placeholder="➕ 2. şoför (varsa)..." autocomplete="off" style="flex:1; min-width:160px;" />
             <button type="button" class="irsProcBtn primary-btn" data-id="${r.id}">➕ Sefere işle</button>
           </div>
+          <div class="irsGrpNote" data-id="${r.id}" style="font-size:12px; color:#A3660F; margin-top:4px;"></div>
         </div>
       </div>`).join('');
   }
@@ -10423,29 +10435,34 @@ async function renderIrsInbox() {
   body.querySelectorAll('.irsSaveBtn').forEach(b => b.addEventListener('click', () => saveNo(b.dataset.id)));
   const q = (cls, id) => body.querySelector('.' + cls + '[data-id="' + id + '"]');
   const vehByName = n => data.vehicles.find(v => v.name === n);
-  const defFor = (name, veh) => {
-    let c = data.tripDefs.filter(x => x.name === name);
-    if (veh && c.length > 1) { const k = c.filter(x => (x.category || 'tir') === (veh.category || 'tir')); if (k.length) c = k; }
-    return c[0] || null;
+  const defFor = (name, grup) => irsGrupDefs(grup).find(x => x.name === name) || null;
+  const syncPrice = id => { const td = defFor(q('irsProcDef', id).value, q('irsProcGrp', id).value); q('irsProcPrice', id).value = td && td.price ? td.price : ''; };
+  const grupNotu = id => {
+    const g = q('irsProcGrp', id).value;
+    q('irsGrpNote', id).textContent = irsGrupDefs(g).length ? '' : '"' + catLabelOf(g) + '" grubunda sefer tanımı yok. Başka grup seçin ya da Sefer Tanımları ekranından ekleyin.';
   };
-  // Sefer tanımı listesi: satırdaki aracın kategorisine (tır / kırkayak) göre süzülür
-  const fillDefList = id => {
-    const veh = vehByName(q('irsProcVeh', id).value), dl = document.getElementById('irsDefDl'); if (!dl) return;
-    const list = data.tripDefs.filter(t => !veh || (t.category || 'tir') === (veh.category || 'tir'));
-    dl.innerHTML = Array.from(new Set(list.map(t => t.name))).sort((a, b) => a.localeCompare(b, 'tr')).map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+  const grupDegisti = id => {
+    const g = q('irsProcGrp', id).value, def = q('irsProcDef', id);
+    document.getElementById('irsDefDl_' + id).innerHTML = irsGrupOptions(g);
+    if (!defFor(def.value, g)) { const t = irsDefByText(byId(id).aiUrun, { category: g }); def.value = t ? t.name : ''; }
+    syncPrice(id);
+    grupNotu(id);
   };
-  const syncPrice = id => { const td = defFor(q('irsProcDef', id).value, vehByName(q('irsProcVeh', id).value)); if (td) q('irsProcPrice', id).value = td.price; };
-  body.querySelectorAll('.irsProcDef').forEach(i => { i.addEventListener('focus', () => fillDefList(i.dataset.id)); i.addEventListener('mousedown', () => fillDefList(i.dataset.id)); });
-  body.querySelectorAll('.irsProcVeh').forEach(i => i.addEventListener('input', () => syncPrice(i.dataset.id)));
+  const aracGrubu = id => {
+    const v = vehByName(q('irsProcVeh', id).value); if (!v) return;
+    const sel = q('irsProcGrp', id), g = v.category || 'tir';
+    if (sel.value === g) return;
+    sel.value = g;
+    grupDegisti(id);
+  };
+  body.querySelectorAll('.irsProcGrp').forEach(i => { i.addEventListener('change', () => grupDegisti(i.dataset.id)); grupNotu(i.dataset.id); });
+  body.querySelectorAll('.irsProcVeh').forEach(i => i.addEventListener('input', () => aracGrubu(i.dataset.id)));
   body.querySelectorAll('.irsProcDrv').forEach(i => i.addEventListener('input', () => {
     const d = data.drivers.find(x => x.name === i.value);
     const vi = q('irsProcVeh', i.dataset.id);
-    if (d && d.vehicleId && !vi.value) { const v = data.vehicles.find(x => x.id === d.vehicleId); if (v) vi.value = v.name; }
+    if (d && d.vehicleId && !vi.value) { const v = data.vehicles.find(x => x.id === d.vehicleId); if (v) { vi.value = v.name; aracGrubu(i.dataset.id); } }
   }));
-  body.querySelectorAll('.irsProcDef').forEach(i => i.addEventListener('input', () => {
-    const td = defFor(i.value, vehByName(q('irsProcVeh', i.dataset.id).value));
-    if (td) { q('irsProcPrice', i.dataset.id).value = td.price; }
-  }));
+  body.querySelectorAll('.irsProcDef').forEach(i => i.addEventListener('input', () => syncPrice(i.dataset.id)));
   const bagla = async (r, no) => {
     await irsGorselBagla(r, no);
     irsInboxMsg = '📎 İrsaliye ' + no + ' görseli mevcut kayda eklendi (' + irsSeferOzet(irsTripsFor(no)) + '). Yeni sefer / cari hareketi oluşturulmadı.';
@@ -10474,7 +10491,7 @@ async function renderIrsInbox() {
     const date = q('irsProcDate', id).value;
     const driver = data.drivers.find(x => x.name === q('irsProcDrv', id).value);
     const veh = vehByName(q('irsProcVeh', id).value);
-    const td = defFor(q('irsProcDef', id).value, veh);
+    const td = defFor(q('irsProcDef', id).value, q('irsProcGrp', id).value);
     const priceVal = q('irsProcPrice', id).value;
     const ad2 = q('irsProcDrv2', id).value.trim();
     const driver2 = data.drivers.find(x => x.name === ad2);
