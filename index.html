@@ -5987,6 +5987,7 @@ function renderTrips() {
       <div class="rem-actions">
         <span class="rem-amt">${fmt(t.price||0)}</span>
         ${(t.irsaliyeNo && window.irsFileIdx && window.irsFileIdx.get(irsNorm(t.irsaliyeNo))) ? `<button class="viewTripIrsBtn" data-no="${escapeHtml(t.irsaliyeNo)}" title="WhatsApp'tan gelen irsaliye görseli">📎 İrsaliye</button>` : ''}
+        <button class="copyTripBtn" data-id="${t.id}" title="Aynı irsaliyeyi ikinci şoföre işle">👥 2. şoför</button>
         <button class="editTripBtn" data-id="${t.id}">Düzenle</button>
         <button class="delTripBtn" data-id="${t.id}">Sil</button>
       </div>
@@ -6003,12 +6004,45 @@ function renderTrips() {
       });
     });
   });
+  list.querySelectorAll('.copyTripBtn').forEach(btn => {
+    btn.addEventListener('click', () => copyTripForSecondDriver(btn.dataset.id));
+  });
   list.querySelectorAll('.editTripBtn').forEach(btn => {
     btn.addEventListener('click', () => openTripEdit(btn.dataset.id));
   });
   list.querySelectorAll('.viewTripIrsBtn').forEach(btn => {
     btn.addEventListener('click', () => { if (typeof showIrsFilesForNo === 'function') showIrsFilesForNo(btn.dataset.no); });
   });
+}
+
+// Seferi "Sefer ekle" formuna kopyalar; irsaliye no'ya -2 ekler. Kaydetmez: şoför seçilip "+ Ekle"ye basılır.
+function copyTripForSecondDriver(tripId) {
+  const t = data.trips.find(x => x.id === tripId);
+  if (!t) return;
+  const set = (id, val) => {
+    const el = document.getElementById(id);
+    el.value = val;
+    el.dispatchEvent(new Event('input'));
+  };
+  let no = String(t.irsaliyeNo || '').trim();
+  if (no) {
+    // "36775-2" kaydından kopyalanırsa "36775-2-2" değil "36775-3" olsun
+    const m = no.match(/^(.+)-\d$/);
+    const base = m && data.trips.some(x => x.vehicleId === t.vehicleId && String(x.irsaliyeNo || '').trim() === m[1]) ? m[1] : no;
+    let n = 2;
+    while (findIrsConflict(base + '-' + n, null, t.vehicleId)) n++;
+    no = base + '-' + n;
+  }
+  const veh = data.vehicles.find(v => v.id === t.vehicleId);
+  set('tripVehicle', veh ? veh.name : '');
+  set('tripDefInput', t.desc || '');
+  set('tripIrsaliyeNo', no);
+  set('tripDriverInput', '');
+  document.getElementById('tripDate').value = t.date;
+  document.getElementById('tripPrice').value = (t.price === null || t.price === undefined) ? '' : t.price;
+  const driverInput = document.getElementById('tripDriverInput');
+  driverInput.scrollIntoView({ block: 'center' });
+  driverInput.focus();
 }
 
 let editingTripId = null;
