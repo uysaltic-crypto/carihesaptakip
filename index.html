@@ -731,7 +731,7 @@
     <p style="font-weight:600; font-size:18px; margin:0 0 12px;">Hakediş Karşılaştırma</p>
     <div id="hkCompareBox" style="background:#fff; border:1px solid #D7DCE5; border-radius:13px; padding:14px 16px; margin:0 0 18px;">
       <p style="font-weight:600; font-size:15px; margin:0 0 4px;">Hakediş Excel'i ile karşılaştır</p>
-      <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">Hakediş Excel'indeki <b>"Taşıma İrsaliye Belge No"</b> sütunu ile şoförlere işlenen irsaliye no'ları karşılaştırılır. Eşleştirme sadece irsaliye no ile yapılır (plaka dikkate alınmaz); "İstanbul tek / İstanbul çift" satırları atlanır. Her dosyanın <b>son sayfası</b> okunur. Dosya tarayıcıda okunur, hiçbir yere gönderilmez.</p>
+      <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">Hakediş Excel'indeki <b>"Taşıma İrsaliye Belge No"</b> sütunu ile şoförlere işlenen irsaliye no'ları karşılaştırılır. Eşleştirme irsaliye no ile bire bir yapılır (aynı no birden fazlaysa plaka ve tarihe bakılır); "İstanbul tek / İstanbul çift" satırları atlanır. Her dosyanın <b>son sayfası</b> okunur. Dosya tarayıcıda okunur, hiçbir yere gönderilmez.</p>
       <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
         <input type="file" id="hkFile" accept=".xlsx,.xls,.csv" multiple />
         <label style="font-size:12px; color:#3A4657;">Tarih aralığı: <input type="date" id="hkDateFrom" /> – <input type="date" id="hkDateTo" /> <button class="btn" type="button" id="hkDateClear">Temizle</button></label>
@@ -11411,8 +11411,96 @@ document.getElementById('remList').addEventListener('click', e => {
     dayRows.forEach(x => { const k = normPl(x.plaka); if (!dayPlate.has(k)) dayPlate.set(k, { plaka: x.plaka, ex: 0, pr: 0, days: 0, diffDays: 0, exOnly: [], prOnly: [] }); const a = dayPlate.get(k); a.ex += x.ex; a.pr += x.pr; a.days++; if (x.diff) a.diffDays++; const dm = fmtDate(x.date).slice(0, 5); x.exOnly.forEach(n => a.exOnly.push(n + ' (' + dm + ')')); x.prOnly.forEach(n => a.prOnly.push(n + ' (' + dm + ')')); });
     const plateRows = Array.from(dayPlate.values()).sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr'));
     hkLast = { exCount: exRows.length, dFrom, dTo, dayRows, plateRows, tripsByNo, exNoForTrip, progNoForRow, exDateForTrip, progDateForRow, missingInApp, missingInExcel, plateDiff, dateDiff, dupExcel, ok, minD, maxD, months: Array.from(months).sort(), vehName };
+    Object.assign(hkLast, { rangeOnly, ciciOnly, inRng });
+    hkLast.bb = birebir(hkLast);
     render();
   }
+
+  // Bire bir eşleştirme: her Excel satırı programdaki yalnızca BİR seferi kapatır.
+  // Açıkta kalan seferler "Excel'e yazılmamış" listesine girer.
+  function birebir(h) {
+    const noOf = t => normNo(t.irsaliyeNo), plOf = t => normPl(h.vehName(t.vehicleId));
+    const gunde = (r, t) => !!t.date && (r.tarih === t.date || r.tarih2 === t.date);
+    const aracta = (r, t) => !!normPl(r.plaka) && normPl(r.plaka) === plOf(t);
+    const ist = t => { const n = normHdr(t.desc); return n.includes('istanbultek') || n.includes('istanbulcift'); };
+    const cici = t => !h.ciciOnly || fkNormName(t.desc).includes('cici');
+    const donemde = t => h.inRng(t.date) && (!h.rangeOnly || !h.months.length || !t.date || h.months.includes(String(t.date).slice(0, 7)));
+    const trips = data.trips || [];
+    // Eşleşmede önce karşılaştırma kapsamındaki seferler kullanılır
+    const sirali = trips.filter(t => donemde(t) && cici(t)).concat(trips.filter(t => !(donemde(t) && cici(t))));
+    const prog = new Map();
+    sirali.forEach(t => { const n = noOf(t); if (n) prog.set(n, (prog.get(n) || []).concat(t)); });
+    const kul = new Map();   // sefer -> onu kapatan Excel satırı
+    const es = new Map();    // Excel satırı -> sefer
+    const bagla = (r, t) => { kul.set(t, r); if (!es.has(r)) es.set(r, t); };
+    // Numarasız süt satırlarının daha önce bulunan eşleşmeleri
+    h.ok.forEach(o => { if (o.r && !o.r.no && o.t && !kul.has(o.t)) bagla(o.r, o.t); });
+    const numarali = hkExcelRows.filter(r => r.no);
+    [(r, t) => aracta(r, t) && gunde(r, t), aracta, gunde, () => true].forEach(uyar => numarali.forEach(r => {
+      if (es.has(r)) return;
+      const t = (prog.get(r.no) || []).find(t => !kul.has(t) && uyar(r, t));
+      if (t) bagla(r, t);
+    }));
+    // Elle eşleştirilenler: yazılan her no için bir sefer kapanır
+    const manual = data.hkManual || {}, elle = new Set(), elleYapilan = new Set();
+    numarali.forEach(r => {
+      if (es.has(r) || prog.has(r.no) || !manual[r.no] || elleYapilan.has(r.no)) return;
+      elleYapilan.add(r.no);
+      String(manual[r.no]).split(/[,;\n]+/).map(x => normNo(x)).filter(Boolean).forEach(k => {
+        const l = (prog.get(k) || []).filter(t => !kul.has(t));
+        const t = l.find(t => aracta(r, t) && gunde(r, t)) || l[0];
+        if (t) { bagla(r, t); elle.add(r); }
+      });
+    });
+    const excelNo = new Map();
+    numarali.forEach(r => excelNo.set(r.no, (excelNo.get(r.no) || []).concat(r)));
+    const satirNo = r => String(r.kaynak || '').split(' / ').slice(-1)[0];
+    const liste = [], gizli = [];
+    trips.forEach(t => {
+      if (ist(t) || !donemde(t)) return;
+      const r = kul.get(t), n = noOf(t);
+      let neden = '', yap = '', tur = 'yok';
+      if (r) {
+        if (!r.no || !normPl(r.plaka) || !plOf(t) || aracta(r, t)) return;
+        tur = 'plaka';
+        neden = "Aynı no, plaka farklı (Excel'de " + r.plaka + ', ' + satirNo(r) + ')';
+        yap = 'Araç yanlış mı seçilmiş, kontrol edin';
+      } else if (!n) {
+        neden = 'Seferde irsaliye no yok, Excel\'de karşılığı bulunamadı';
+        yap = 'Numarayı tamamlayın, hakedişte var mı bakın';
+      } else if (excelNo.has(n)) {
+        neden = 'Aynı no programda ' + prog.get(n).length + " kez, Excel'de " + excelNo.get(n).length + ' kez';
+        yap = 'Mükerrer giriş mi, unutulan sefer mi bakın';
+      } else {
+        neden = "No Excel'de hiç yok";
+        yap = 'Hakedişe eklenmesini isteyin';
+      }
+      if (!r) {
+        const aday = hkExcelRows.filter(x => !es.has(x) && aracta(x, t) && gunde(x, t));
+        if (aday.length) yap += ". Excel'de aynı gün, aynı araçta eşleşmeyen satır var: " + aday.map(x => (x.no ? x.noRaw : 'no yok') + ' (' + satirNo(x) + ')').join(', ');
+      }
+      (cici(t) ? liste : gizli).push({ t, r, neden, yap, tur });
+    });
+    liste.sort((a, b) => String(a.t.date || '').localeCompare(String(b.t.date || '')) || String(a.t.irsaliyeNo || '').localeCompare(String(b.t.irsaliyeNo || ''), 'tr', { numeric: true }));
+    return { es, elle, prog, liste, gizli: gizli.filter(x => x.tur === 'yok').length };
+  }
+
+  const YZ_HEAD = ['Sıra', 'Tarih', 'İrsaliye no', 'Plaka', 'Şoför', 'Açıklama', 'Neden', 'Ne yapmalı'];
+  const yzSatirlari = h => h.bb.liste.map((x, i) => [i + 1, fd(x.t.date), x.t.irsaliyeNo || 'no yok', h.vehName(x.t.vehicleId) || '—', driverVehicleLabelPlain(x.t), x.t.desc || '', x.neden, x.yap]);
+  function yzOzet(h) {
+    const yok = h.bb.liste.filter(x => x.tur === 'yok').length;
+    return "Excel'e yazılmamış: " + yok + ' sefer · Plaka kontrolü: ' + (h.bb.liste.length - yok);
+  }
+  const yzTablo = h => table(YZ_HEAD, yzSatirlari(h).map(c => c.map(x => e(String(x)))));
+  function yzExcel() {
+    const h = hkLast; if (!h) return;
+    if (!h.bb.liste.length) { alert('Listede kayıt yok.'); return; }
+    const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet([YZ_HEAD].concat(yzSatirlari(h)));
+    ws['!cols'] = [6, 12, 14, 14, 28, 40, 45, 60].map(wch => ({ wch }));
+    XLSX.utils.book_append_sheet(wb, ws, "Excel'e yazılmamış");
+    XLSX.writeFile(wb, 'excele-yazilmamis-' + todayStr() + '.xlsx');
+  }
+  document.getElementById('hkResult').addEventListener('click', ev => { if (ev.target.closest('[data-hk-yzx]')) yzExcel(); });
 
   function table(head, rowsHtml) {
     if (!rowsHtml.length) return '<div class="empty">Kayıt yok.</div>';
@@ -11440,7 +11528,7 @@ document.getElementById('remList').addEventListener('click', e => {
       const pFark = r && t && normPl(r.plaka) && normPl(pl) && normPl(r.plaka) !== normPl(pl) ? kirmizi : '';
       const igdeli = [r && r.aciklama, r && r.firma, t && t.desc].join(' ').toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/Ğ/g, 'G').includes('IGDEL');
       const noYok = (r && !r.no) || (t && !String(t.irsaliyeNo || '').trim());
-      const zemin = igdeli ? '#F5A3A3' : noYok ? '#FFF176' : numaraTutuyor(o) ? '' : '#CDEFD6';
+      const zemin = igdeli ? '#F5A3A3' : noYok ? '#FFF176' : numaraTutuyor(o) || o.elle ? '' : '#CDEFD6';
       const yesil = !t ? ' style="background:#5B2A86; color:#fff;"' : !r ? ' style="background:#8FE0A0;"' : zemin ? ' style="background:' + zemin + ';"' : '';
       const ex = r ? td(fd(r.tarih || r.tarih2), sol + tFark) + td(r.no ? e(r.noRaw) : 'no yok') + td(e(r.plaka) || '—', pFark) + td(e(r.aciklama) || '—') + td(e(r.firma) || '—')
         : td("Excel'de yok", sol) + td('—') + td('—') + td('—') + td('—');
@@ -11457,21 +11545,16 @@ document.getElementById('remList').addEventListener('click', e => {
   const numaraTutuyor = o => !!(o.r && o.t && o.r.no && normNo(o.t.irsaliyeNo) === o.r.no);
   const siraTarihi = o => String((o.t && o.t.date) || (o.r && (o.r.tarih || o.r.tarih2)) || '');
   const siraNo = o => String((o.r && o.r.no) || (o.t && o.t.irsaliyeNo) || '');
-  // Her Excel satırının karşısına programdaki AYNI numaralı kayıt (numarası yoksa eski eşleşmesi)
+  // Her Excel satırının karşısında en fazla bir program kaydı (bire bir); açıkta kalan seferler altta yeşil
   const tumListe = h => {
-    const prog = new Map();
-    (data.trips || []).forEach(t => { const n = normNo(t.irsaliyeNo); if (n) prog.set(n, (prog.get(n) || []).concat(t)); });
-    const satirlar = h.ok.filter(o => o.r).concat(h.missingInApp.map(r => ({ r })));
-    // Programda olup Excel'de numarası bulunmayan seferler de eklenir
-    const exNo = new Set(satirlar.map(o => o.r.no).filter(Boolean));
-    const fazla = h.missingInExcel.concat(h.ok.filter(o => o.r && o.r.no && o.t).map(o => o.t))
-      .filter(t => normNo(t.irsaliyeNo) && !exNo.has(normNo(t.irsaliyeNo)));
-    return satirlar.map(o => {
-      if (!o.r.no) return o;
-      const ad = prog.get(o.r.no) || [];
-      const t = ad.find(x => x.date === o.r.tarih || x.date === o.r.tarih2) || ad[0];
-      return t ? { r: o.r, t } : { r: o.r };
-    }).concat([...new Set(fazla)].map(t => ({ t }))).sort((a, b) => siraTarihi(a).localeCompare(siraTarihi(b)) || siraNo(a).localeCompare(siraNo(b), 'tr', { numeric: true }));
+    const satirlar = h.ok.filter(o => o.r).map(o => o.r).concat(h.missingInApp);
+    const liste = [...new Set(satirlar)].map(r => {
+      let t = h.bb.es.get(r);
+      // Aynı no Excel'de birden fazla satırdaysa (ör. farklı firma) aynı kayıt gösterilir
+      if (!t && r.no) t = (h.bb.prog.get(r.no) || [])[0];
+      return t ? { r, t, elle: h.bb.elle.has(r) } : { r };
+    }).concat(h.bb.liste.filter(x => x.tur === 'yok').map(x => ({ t: x.t })));
+    return liste.sort((a, b) => siraTarihi(a).localeCompare(siraTarihi(b)) || siraNo(a).localeCompare(siraNo(b), 'tr', { numeric: true }));
   };
   const durumYazisi = o => numaraTutuyor(o) ? 'Tutuyor' : !o.t ? 'Programda yok' : !o.r ? "Excel'de yok" : o.r.no ? 'Numara farklı' : "Excel'de no yok";
   const sayfaDugmeleri = () => '<div class="hkKeep" style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0;">' +
@@ -11481,7 +11564,11 @@ document.getElementById('remList').addEventListener('click', e => {
   function aracFirma() {
     const dFrom = document.getElementById('hkDateFrom').value || '', dTo = document.getElementById('hkDateTo').value || '';
     const al = plAliasLoad(), araclar = new Map(), firmalar = new Map(), gorulen = new Set();
-    let toplam = 0, tekrar = 0;
+    let toplam = 0, tekrar = 0, varToplam = 0;
+    // Programdaki seferler irsaliye no'suna göre (elle eşleştirmeler de sayılır)
+    const prog = new Map(), manual = data.hkManual || {}, excelNolar = new Set(), tarihler = [];
+    const aracAdi = id => { const x = (data.vehicles || []).find(x => x.id === id); return x ? x.name : ''; };
+    (data.trips || []).forEach(t => { const n = normNo(t.irsaliyeNo); if (n) prog.set(n, (prog.get(n) || []).concat(t)); });
     hkSeferRows.forEach(r => {
       if ((dFrom || dTo) && (!r.tarih || (dFrom && r.tarih < dFrom) || (dTo && r.tarih > dTo))) return;
       const plaka = al[normPl(r.plaka)] || r.plaka, pk = normPl(plaka), fk = normHdr(r.firma) || r.firma.toLocaleUpperCase('tr-TR');
@@ -11490,23 +11577,46 @@ document.getElementById('remList').addEventListener('click', e => {
       if (!firmalar.has(fk)) firmalar.set(fk, { ad: r.firma || '(firma yazılmamış)', n: 0 });
       if (!araclar.has(pk)) araclar.set(pk, { plaka, n: 0, firma: new Map() });
       const a = araclar.get(pk); a.n++; firmalar.get(fk).n++; toplam++;
-      a.firma.set(fk, (a.firma.get(fk) || 0) + 1);
+      if (!a.firma.has(fk)) a.firma.set(fk, { n: 0, varN: 0, yok: [], baska: [], nosuz: 0 });
+      const f = a.firma.get(fk); f.n++;
+      if (r.tarih) tarihler.push(r.tarih);
+      if (!r.no) { f.nosuz++; return; }
+      excelNolar.add(r.no);
+      let bulunan = prog.get(r.no) || [];
+      if (!bulunan.length && manual[r.no]) String(manual[r.no]).split(/[,;\n]+/).map(x => normNo(x)).filter(Boolean).forEach(k => { excelNolar.add(k); bulunan = bulunan.concat(prog.get(k) || []); });
+      if (!bulunan.length) { f.yok.push(r.no); return; }
+      f.varN++; varToplam++;
+      if (!bulunan.some(t => normPl(aracAdi(t.vehicleId)) === pk)) f.baska.push(r.no + ' (' + (aracAdi(bulunan[0].vehicleId) || 'araç yok') + ')');
+    });
+    // Programda bu araca işlenmiş olup no'su Excel'de hiç geçmeyen seferler
+    tarihler.sort();
+    const bas = dFrom || dTo ? dFrom : tarihler[0], son = dFrom || dTo ? dTo : tarihler[tarihler.length - 1];
+    const ciciOnly = document.getElementById('hkCiciOnly').checked;
+    const fazla = new Map();
+    (data.trips || []).forEach(t => {
+      const n = normNo(t.irsaliyeNo), pk = normPl(aracAdi(t.vehicleId)), d = normHdr(t.desc);
+      if (!n || excelNolar.has(n) || !araclar.has(pk) || !t.date || (bas && t.date < bas) || (son && t.date > son)) return;
+      if (d.includes('istanbultek') || d.includes('istanbulcift') || (ciciOnly && !fkNormName(t.desc).includes('cici'))) return;
+      fazla.set(pk, (fazla.get(pk) || []).concat(String(t.irsaliyeNo).trim()));
     });
     const liste = Array.from(araclar.values()).sort((a, b) => a.plaka.localeCompare(b.plaka, 'tr', { numeric: true }))
-      .map(a => ({ plaka: a.plaka, n: a.n, firmalar: Array.from(a.firma, ([fk, n]) => ({ fk, ad: firmalar.get(fk).ad, n })).sort((x, y) => y.n - x.n || x.ad.localeCompare(y.ad, 'tr')) }));
+      .map(a => ({ plaka: a.plaka, n: a.n, varN: Array.from(a.firma.values()).reduce((t, f) => t + f.varN, 0), fazla: fazla.get(normPl(a.plaka)) || [], firmalar: Array.from(a.firma, ([fk, f]) => ({ fk, ad: firmalar.get(fk).ad, ...f })).sort((x, y) => y.n - x.n || x.ad.localeCompare(y.ad, 'tr')) }));
     const firmaListe = Array.from(firmalar, ([fk, f]) => ({ fk, ad: f.ad, n: f.n })).sort((x, y) => y.n - x.n || x.ad.localeCompare(y.ad, 'tr'));
-    return { liste, firmaListe, toplam, tekrar, dFrom, dTo };
+    return { liste, firmaListe, toplam, tekrar, varToplam, fazlaToplam: Array.from(fazla.values()).reduce((t, x) => t + x.length, 0), dFrom, dTo };
   }
   function aracFirmaTablo(v) {
     if (!v.liste.length) return '<div class="empty">Kayıt yok.</div>';
     const td = (x, ek) => '<td style="padding:6px 8px; border:1px solid #D7DCE5;' + (ek || '') + '">' + x + '</td>';
     const th = (x, ek) => '<th style="text-align:left; padding:6px 8px; border:1px solid #D7DCE5; color:#3A4657;' + (ek || '') + '">' + x + '</th>';
     const sag = ' text-align:right;';
-    return '<div style="overflow-x:auto;"><table style="width:100%; max-width:760px; border-collapse:collapse; font-size:13px;"><thead><tr>' + th('Plaka') + th('Firma') + th('Kaç kez', sag) + '</tr></thead>' +
-      v.liste.map(a => '<tbody>' + a.firmalar.map((f, i) => '<tr>' + (i ? '' : '<td rowspan="' + (a.firmalar.length + 1) + '" style="padding:6px 8px; border:1px solid #D7DCE5; vertical-align:top; font-weight:700;">' + e(a.plaka) + '</td>') + td(e(f.ad)) + td(f.n, sag) + '</tr>').join('') +
-        '<tr style="background:#EEF0F5; color:#1F2A3A; font-weight:700;">' + td('Araç toplamı') + td(a.n, sag) + '</tr></tbody>').join('') +
-      '<tbody><tr style="background:#5B2A86; color:#fff; font-weight:700;"><td colspan="2" style="padding:7px 8px; border:1px solid #D7DCE5;">GENEL TOPLAM (' + v.liste.length + ' araç)</td>' + td(v.toplam, sag) + '</tr></tbody></table></div>';
+    const eksik = (e1, p) => '<b' + (e1 - p ? ' style="color:#C43D33;"' : '') + '>' + (e1 - p) + '</b>';
+    return '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:13px;"><thead><tr>' + th('Plaka') + th('Firma') + th('Excel sefer', sag) + th('Programda var', sag) + th('Programda yok', sag) + th('İrsaliye no kontrolü') + '</tr></thead>' +
+      v.liste.map(a => '<tbody>' + a.firmalar.map((f, i) => '<tr>' + (i ? '' : '<td rowspan="' + (a.firmalar.length + 1 + (a.fazla.length ? 1 : 0)) + '" style="padding:6px 8px; border:1px solid #D7DCE5; vertical-align:top; font-weight:700;">' + e(a.plaka) + '</td>') + td(e(f.ad)) + td(f.n, sag) + td(f.varN, sag) + td(eksik(f.n, f.varN), sag) + td(aciklamaYazisi(f).map(e).join('<br>') || '—') + '</tr>').join('') +
+        '<tr style="background:#EEF0F5; color:#1F2A3A; font-weight:700;">' + td('Araç toplamı') + td(a.n, sag) + td(a.varN, sag) + td(eksik(a.n, a.varN), sag) + td('') + '</tr>' +
+        (a.fazla.length ? '<tr style="background:#CDEFD6; color:#1F2A3A;"><td colspan="5" style="padding:6px 8px; border:1px solid #D7DCE5;"><b>Programda olup Excel\'de olmayan: ' + a.fazla.length + '</b> — ' + e(a.fazla.join(', ')) + '</td></tr>' : '') + '</tbody>').join('') +
+      '<tbody><tr style="background:#5B2A86; color:#fff; font-weight:700;"><td colspan="2" style="padding:7px 8px; border:1px solid #D7DCE5;">GENEL TOPLAM (' + v.liste.length + ' araç)</td>' + td(v.toplam, sag) + td(v.varToplam, sag) + td(v.toplam - v.varToplam, sag) + td("Programda olup Excel'de olmayan: " + v.fazlaToplam) + '</tr></tbody></table></div>';
   }
+  const aciklamaYazisi = f => [f.yok.length ? 'Programda yok: ' + f.yok.join(', ') : '', f.baska.length ? 'Programda başka araçta: ' + f.baska.join(', ') : '', f.nosuz ? f.nosuz + ' satırda irsaliye no yok (karşılaştırılamadı)' : ''].filter(Boolean);
   const aralikYazisi = v => v.dFrom || v.dTo ? (v.dFrom ? fd(v.dFrom) : '…') + ' – ' + (v.dTo ? fd(v.dTo) : '…') : 'Tüm tarihler';
   function aracFirmaSayfa() {
     const v = aracFirma();
@@ -11514,7 +11624,7 @@ document.getElementById('remList').addEventListener('click', e => {
     return '<div class="hkKeep" style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;"><button class="btn" data-hk-af="excel" style="padding:6px 14px; font-size:12.5px;">Excel\'e aktar</button><button class="btn" data-hk-af="pdf" style="padding:6px 14px; font-size:12.5px;">PDF / Yazdır</button></div>' +
       '<p style="font-weight:600; font-size:14px; margin:12px 0 4px;">Hangi araç hangi firmaya kaç kez gitmiş (' + v.toplam + ' sefer)</p>' +
       '<p style="font-size:12px; color:#5B6B82; margin:0 0 8px;">Yalnızca yüklenen Excel\'den sayılır. ' + e(aralikYazisi(v)) + '. ' + (sutun ? 'Firma bilgisi "' + e(sutun) + '" sütunundan alınır. ' : '<b style="color:#C43D33">Excel\'de firma sütunu bulunamadı.</b> ') +
-      'İstanbul tek/çift satırları da sayılır. Aynı araç, firma ve irsaliye no tekrar ediyorsa tek sefer sayılır' + (v.tekrar ? ' (' + v.tekrar + ' tekrar satırı sayılmadı)' : '') + '.</p>' + aracFirmaTablo(v);
+      '"Programda var", Excel\'deki irsaliye no programda kayıtlı olan seferlerdir; numarasız satırlar "Programda yok" sayısına girer. Excel\'de olmayanlar yalnızca Excel\'de geçen araçlar için, aynı tarih aralığında listelenir. İstanbul tek/çift satırları da sayılır. Aynı araç, firma ve irsaliye no tekrar ediyorsa tek sefer sayılır' + (v.tekrar ? ' (' + v.tekrar + ' tekrar satırı sayılmadı)' : '') + '.</p>' + aracFirmaTablo(v);
   }
   function aracFirmaAktar(tur) {
     const v = aracFirma();
@@ -11522,10 +11632,10 @@ document.getElementById('remList').addEventListener('click', e => {
     if (tur === 'excel') {
       const wb = XLSX.utils.book_new();
       const add = (name, aoa, cols) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = cols.map(wch => ({ wch })); XLSX.utils.book_append_sheet(wb, ws, name); };
-      const uzun = [['Plaka', 'Firma', 'Kaç kez']];
-      v.liste.forEach(a => { a.firmalar.forEach(f => uzun.push([a.plaka, f.ad, f.n])); uzun.push([a.plaka + ' TOPLAM', '', a.n]); });
-      uzun.push(['GENEL TOPLAM', '', v.toplam]);
-      add('Araç - firma', uzun, [20, 45, 10]);
+      const uzun = [['Plaka', 'Firma', 'Excel sefer', 'Programda var', 'Programda yok', 'İrsaliye no kontrolü', "Programda olup Excel'de olmayan sayısı", "Programda olup Excel'de olmayan no'lar"]];
+      v.liste.forEach(a => { a.firmalar.forEach(f => uzun.push([a.plaka, f.ad, f.n, f.varN, f.n - f.varN, aciklamaYazisi(f).join(' | ')])); uzun.push([a.plaka + ' TOPLAM', '', a.n, a.varN, a.n - a.varN, '', a.fazla.length, a.fazla.join(', ')]); });
+      uzun.push(['GENEL TOPLAM', '', v.toplam, v.varToplam, v.toplam - v.varToplam, '', v.fazlaToplam]);
+      add('Araç - firma', uzun, [20, 45, 12, 14, 14, 50, 18, 50]);
       add('Çapraz tablo', [['Plaka'].concat(v.firmaListe.map(f => f.ad), 'Toplam')]
         .concat(v.liste.map(a => { const m = new Map(a.firmalar.map(f => [f.fk, f.n])); return [a.plaka].concat(v.firmaListe.map(f => m.get(f.fk) || ''), a.n); }))
         .concat([['TOPLAM'].concat(v.firmaListe.map(f => f.n), v.toplam)]), [16].concat(v.firmaListe.map(() => 18), 10));
@@ -11534,30 +11644,26 @@ document.getElementById('remList').addEventListener('click', e => {
     }
     const w = window.open('', '_blank');
     if (!w) { alert('Açılır pencere engellendi. Bu site için açılır pencerelere izin verin.'); return; }
-    w.document.write('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>Araç firma sefer sayısı ' + todayStr() + '</title><style>body{font-family:Arial,Helvetica,sans-serif;padding:10px;color:#1B2028;} h1{font-size:15px;margin:0 0 4px;} p{font-size:11px;margin:0 0 8px;} tbody{break-inside:avoid;} thead{display:table-header-group;} *{-webkit-print-color-adjust:exact;print-color-adjust:exact;} @page{size:A4;margin:10mm;}</style></head><body><h1>Araç – firma sefer sayısı (' + v.toplam + ' sefer)</h1><p>' + e(aralikYazisi(v)) + ' &nbsp;|&nbsp; Rapor tarihi: ' + fd(todayStr()) + '</p>' +
+    w.document.write('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>Araç firma sefer sayısı ' + todayStr() + '</title><style>body{font-family:Arial,Helvetica,sans-serif;padding:10px;color:#1B2028;} h1{font-size:15px;margin:0 0 4px;} p{font-size:11px;margin:0 0 8px;} tbody{break-inside:avoid;} thead{display:table-header-group;} *{-webkit-print-color-adjust:exact;print-color-adjust:exact;} @page{size:A4 landscape;margin:10mm;}</style></head><body><h1>Araç – firma sefer sayısı (' + v.toplam + ' sefer)</h1><p>' + e(aralikYazisi(v)) + ' &nbsp;|&nbsp; Rapor tarihi: ' + fd(todayStr()) + '</p>' +
       aracFirmaTablo(v) + '<script>window.onload = () => { window.print(); };<\/script></body></html>');
     w.document.close();
   }
   document.getElementById('hkResult').addEventListener('click', ev => { const b = ev.target.closest('[data-hk-af]'); if (b) aracFirmaAktar(b.dataset.hkAf); });
   document.getElementById('hkResult').addEventListener('click', ev => { const b = ev.target.closest('[data-hk-page]'); if (b) { window._hkPage = Number(b.dataset.hkPage); render(); } });
 
-  // Sadece yeşil satırların PDF raporu (yazdırma penceresinden "PDF olarak kaydet")
+  // Excel'e yazılmamış listesinin PDF raporu (yazdırma penceresinden "PDF olarak kaydet")
   function yesilPdf() {
     const h = hkLast; if (!h) return;
-    const list = tumListe(h).filter(o => !o.r);
-    if (!list.length) { alert("Yeşil satır yok: programda olup Excel'de olmayan irsaliye bulunmadı."); return; }
+    if (!h.bb.liste.length) { alert("Listede kayıt yok: Excel'e yazılmamış sefer bulunmadı."); return; }
     const w = window.open('', '_blank');
     if (!w) { alert('Açılır pencere engellendi. Bu site için açılır pencerelere izin verin.'); return; }
-    const say = {};
-    list.forEach(o => { const d = durumYazisi(o); say[d] = (say[d] || 0) + 1; });
-    const ozet = Object.entries(say).map(([d, n]) => e(d) + ': ' + n).join(' &nbsp;|&nbsp; ');
-    w.document.write('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>Excelde olmayan irsaliyeler ' + todayStr() + '</title><style>' +
+    w.document.write('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>Excele yazilmamis seferler ' + todayStr() + '</title><style>' +
       'body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:10px;color:#1B2028;} h1{font-size:15px;margin:0 0 4px;} p{font-size:11px;margin:0 0 8px;}' +
       'table th,table td{border:1px solid #999 !important;padding:2px 3px !important;font-size:8.5px !important;}' +
       'tr{break-inside:avoid;} thead{display:table-header-group;}' +
       '*{-webkit-print-color-adjust:exact;print-color-adjust:exact;} @page{size:A4 landscape;margin:8mm;} @media print{body{padding:0;}}' +
-      '</style></head><body><h1>Programda olup Excel\'de olmayan irsaliyeler (' + list.length + ')</h1><p>' + ozet + ' &nbsp;|&nbsp; Rapor tarihi: ' + fd(todayStr()) + '</p>' +
-      yanYana(h, list) + '<script>window.onload = () => { window.print(); };<\/script></body></html>');
+      '</style></head><body><h1>Excel\'e yazılmamış seferler</h1><p>' + e(yzOzet(h)) + ' &nbsp;|&nbsp; Rapor tarihi: ' + fd(todayStr()) + '</p>' +
+      yzTablo(h) + '<script>window.onload = () => { window.print(); };<\/script></body></html>');
     w.document.close();
   }
   document.getElementById('hkResult').addEventListener('click', ev => { if (ev.target.closest('[data-hk-pdf]')) yesilPdf(); });
@@ -11567,7 +11673,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const card = (label, val, bad) => '<div class="card"><p class="label">' + label + '</p><p class="value" style="' + (bad && val > 0 ? 'color:#C43D33;' : '') + '">' + val + '</p></div>';
     document.getElementById('hkSummary').innerHTML =
       card('Excel satırı', h.exCount) + card('Eşleşen', h.ok.length) +
-      card("Excel'de var, programda yok", h.missingInApp.length, true) + card("Programda var, Excel'de yok", h.missingInExcel.length, true) +
+      card("Excel'de var, programda yok", h.missingInApp.length, true) + card("Excel'e yazılmamış", h.bb.liste.filter(x => x.tur === 'yok').length, true) +
       card("Excel'de mükerrer", h.dupExcel.length, true);
     const sec = (title, note, body) => '<p style="font-weight:600; font-size:14px; margin:16px 0 4px;">' + title + '</p><p style="font-size:12px; color:#5B6B82; margin:0 0 6px;">' + note + '</p>' + body;
     const progPl = new Set((data.vehicles || []).map(v => normPl(v.name)));
@@ -11592,7 +11698,11 @@ document.getElementById('remList').addEventListener('click', e => {
     if (true) {
       const list = tumListe(h), box = document.getElementById('hkResult'), tutan = list.filter(numaraTutuyor).length;
       box.classList.remove('hkDayOnly');
-      box.innerHTML = sayfaDugmeleri() + '<div class="hkKeep" style="margin:8px 0;"><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">Yeşil satırların PDF raporu</button></div>' + sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki irsaliye, sağda programdaki aynı numaralı kayıt. Sarı: irsaliye no yok. Kırmızı: İğdeli. Yeşil: yalnızca programda olanlar. Koyu mor: Excel'de var, programda yok. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
+      box.innerHTML = sayfaDugmeleri() + '' +
+        sec(e(yzOzet(h)), 'Programda olup Excel\'de karşılığı bulunmayan seferler. Her Excel satırı programdaki yalnızca bir seferi kapatır. Yüklenen her dosyanın yalnızca son sayfası okunur; İstanbul tek/çift seferleri listeye girmez.' +
+          (h.bb.gizli ? ' <b style="color:#C43D33;">Dikkat: adında "CİCİ" geçmeyen ' + h.bb.gizli + ' sefer de Excel\'de bulunamadı; görmek için yukarıdaki CİCİ kutusunun işaretini kaldırın.</b>' : ''),
+          '<div class="hkKeep" style="display:flex; gap:8px; flex-wrap:wrap; margin:0 0 8px;"><button class="btn" data-hk-yzx style="padding:6px 14px; font-size:12.5px;">Listeyi Excel\'e aktar</button><button class="btn" data-hk-pdf style="padding:6px 14px; font-size:12.5px;">PDF / Yazdır</button></div>' + yzTablo(h)) +
+        sec('İrsaliyeler (tutan ' + tutan + ', yeşil ' + (list.length - tutan) + ')', "Solda Excel'deki irsaliye, sağda programdaki aynı numaralı kayıt. Sarı: irsaliye no yok. Kırmızı: İğdeli. Yeşil: yalnızca programda olanlar. Koyu mor: Excel'de var, programda yok. Eşleşen kayıtlarda tarih ya da plaka farkı kırmızı yazılır.", yanYana(h, list));
       return;
     }
     document.getElementById('hkResult').classList.toggle('hkDayOnly', window._hkView !== 'all');
@@ -11752,6 +11862,7 @@ document.getElementById('remList').addEventListener('click', e => {
     const add = (name, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
     add('Excelde var programda yok', [['Excel irsaliye no', 'Programdaki no (aynı plaka + gün)', 'Programdaki tarih', 'Açıklama', 'Plaka', 'Excel tarihi', 'Firma', 'Kaynak']].concat(h.missingInApp.map(r => [r.noRaw, h.progNoForRow.get(r) || '', h.progDateForRow.get(r) || '', r.aciklama || '', r.plaka, fd(r.tarih), r.firma, r.kaynak])));
     add('Tutan irsaliyeler', [['Durum'].concat(EX_HEAD.map(x => 'Excel ' + x), PR_HEAD.map(x => 'Program ' + x))].concat(tumListe(h).map(o => [durumYazisi(o)].concat(o.r ? [fd(o.r.tarih || o.r.tarih2), o.r.no ? o.r.noRaw : '', o.r.plaka || '', o.r.aciklama || '', o.r.firma || ''] : ['', '', '', '', ''], o.t ? [fd(o.t.date), o.t.irsaliyeNo || '', h.vehName(o.t.vehicleId) || '', driverVehicleLabelPlain(o.t), o.t.desc || ''] : ['', '', '', '', '']))));
+    add('Excele yazilmamis', [YZ_HEAD].concat(yzSatirlari(h)));
     add('Programda var Excelde yok', [['Programdaki irsaliye no', 'Excel irsaliye no (aynı plaka + gün)', 'Excel tarihi', 'Programdaki tarih', 'Şoför', 'Açıklama', 'Plaka']].concat(h.missingInExcel.map(t => [t.irsaliyeNo, h.exNoForTrip.get(t.id) || '', h.exDateForTrip.get(t.id) || '', fd(t.date), driverVehicleLabelPlain(t), t.desc || '', h.vehName(t.vehicleId) || ''])));
     add('Araç toplamı', [['Plaka', 'Excel sefer', 'Program sefer', 'Fark (Program-Excel)', 'Gün sayısı', 'Farklı gün', "Excel'de var, programda yok", "Programda var, Excel'de yok"]].concat(h.plateRows.map(a => [a.plaka, a.ex, a.pr, a.pr - a.ex, a.days, a.diffDays, a.exOnly.join(', '), a.prOnly.join(', ')])));
     add('Gün bazında', [['Tarih', 'Plaka', 'Excel', 'Program', 'Fark', "Excel'de var, programda yok", "Programda var, Excel'de yok", "Excel no'lar", "Programdaki no'lar"]].concat(h.dayRows.map(x => [fd(x.date), x.plaka, x.ex, x.pr, x.pr - x.ex, x.exOnly.join(', '), x.prOnly.join(', '), x.exNos.join(', '), x.prNos.join(', ')])));
