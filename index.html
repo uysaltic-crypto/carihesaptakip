@@ -13989,5 +13989,60 @@ document.getElementById('remList').addEventListener('click', e => {
   goster();
 })();
 </script>
+<script>
+// ---- EK: Fiyat Kontrolü, seferde seçilen araç grubunu (ör. Balıkesir) esas alır ----
+(function () {
+  const aracGrubu = window.tripCategoryOf;
+  window.tripCategoryOf = trip => trip.irsGrup || aracGrubu(trip);
+
+  const eskiTanim = window.computeExpectedTripDef;
+  window.computeExpectedTripDef = trip => (trip.irsGrup &&
+    data.tripDefs.find(td => td.name === trip.desc && (td.category || 'tir') === trip.irsGrup)) || eskiTanim(trip);
+
+  // "Sefere işle" ile açılan yeni seferlerde de seçilen grup saklanır
+  const isle = window.irsIsleCore;
+  window.irsIsleCore = o => { const r = isle(o); r.trip.irsGrup = o.td.category || 'tir'; return r; };
+
+  // Daha önce fiyatı düzeltilmiş ama grubu saklanmamış seferler için onay düğmesi
+  const liste = document.getElementById('fkList');
+  const kutu = document.createElement('div');
+  kutu.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap; margin:0 0 8px;';
+  liste.before(kutu);
+
+  const adaylar = () => {
+    const m = new Map();
+    data.trips.forEach(t => {
+      const e = fkEvaluateTrip(t);
+      if (e.status !== 'defmismatch') return;
+      const d = data.tripDefs.find(td => fkNormName(td.name) === fkNormName(t.desc) &&
+        td.category !== e.category && Math.abs(Number(td.price || 0) - e.tripPrice) <= 0.001);
+      if (!d) return;
+      if (!m.has(d.category)) m.set(d.category, []);
+      m.get(d.category).push(t);
+    });
+    return m;
+  };
+
+  const ciz = () => {
+    kutu.textContent = '';
+    adaylar().forEach((seferler, grup) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'fkGrupOnayBtn';
+      b.textContent = '✔ ' + catLabelOf(grup) + ' fiyatı doğru (' + seferler.length + ' sefer)';
+      b.addEventListener('click', () => {
+        const ozet = seferler.slice(0, 10).map(t => '• ' + fmtDate(t.date) + ' · ' + (t.irsaliyeNo || '') + ' · ' + t.desc + ' · ' + fmt(t.price)).join('\n');
+        if (!confirm(seferler.length + ' seferin grubu "' + catLabelOf(grup) + '" olarak kaydedilsin mi? Tutarlar değişmez.\n\n' + ozet + (seferler.length > 10 ? '\n… ve ' + (seferler.length - 10) + ' sefer daha' : ''))) return;
+        seferler.forEach(t => { t.irsGrup = grup; });
+        save();
+        renderFiyatKontrol();
+      });
+      kutu.appendChild(b);
+    });
+  };
+  new MutationObserver(ciz).observe(liste, { childList: true });
+  try { renderFiyatKontrol(); } catch (e) { console.error(e); }
+})();
+</script>
 </body>
 </html>
