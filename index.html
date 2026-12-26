@@ -13805,7 +13805,7 @@ document.getElementById('remList').addEventListener('click', e => {
   };
   const metin = v => String(v == null ? '' : v).trim();
   const plakaBul = s => { const m = metin(s).toLocaleUpperCase('tr-TR').match(/\d{2}\s*[A-Z]{1,3}\s*\d{2,4}/); return m ? m[0].replace(/\s+/g, ' ') : ''; };
-  const kayit = (plaka, t, tl, litre, km) => ({ plaka, tarih: t, tl: Math.round(tl * 100) / 100, litre: litre || 0, km: km || null });
+  const kayit = (plaka, t, tl, litre, km) => ({ plaka: plaka.replace(/^45\s*BFF\s*011$/, '45 BBF 011').replace(/^35\s*BBR\s*465$/, '35 BRR 465'), tarih: t, tl: Math.round(tl * 100) / 100, litre: litre || 0, km: km || null });
 
   // 1. düzen: tarihler yan yana; altında tutar, litre, ana km, son km satırları
   function yanYana(rows) {
@@ -13889,6 +13889,104 @@ document.getElementById('remList').addEventListener('click', e => {
       await eskiAktar.call(inp);
     } catch (e) { alert('Aktarılamadı: ' + e.message); inp.value = ''; }
   };
+})();
+</script>
+<script>
+// ---- EK: aynı plakanın farklı yazımlarını ("45BBF011" / "45 BBF 011") tek araçta birleştir ----
+(function () {
+  const YANLIS = { '45BFF011': '45BBF011', '35BBR465': '35BRR465' };   // bilinen hatalı yazımlar
+  const sade = s => String(s || '').toLocaleUpperCase('en-US').replace(/İ/g, 'I').replace(/[^A-Z0-9ÇĞÖŞÜ]/g, '');
+  const anahtar = v => YANLIS[sade(v.name)] || sade(v.name);
+
+  const gruplar = () => {
+    const m = new Map();
+    (data.vehicles || []).forEach(v => { const k = anahtar(v); if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(v); });
+    return Array.from(m.entries()).filter(([, l]) => l.length > 1);
+  };
+  const kullanim = id => (data.trips || []).filter(t => t.vehicleId === id).length * 1000 +
+    (data.drivers || []).filter(d => d.vehicleId === id).length * 1000 +
+    (data.fuelLogs || []).filter(l => l.vehicleId === id).length;
+
+  // Verinin her yerinde eski araç kimliğini yenisiyle değiştir
+  function degistir(o, eski, yeni) {
+    if (!o || typeof o !== 'object') return;
+    Object.keys(o).forEach(k => {
+      if (o[k] === eski) o[k] = yeni;
+      else degistir(o[k], eski, yeni);
+    });
+    if (!Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, eski)) {
+      const a = o[yeni], b = o[eski];
+      o[yeni] = a === undefined ? b : (Array.isArray(a) && Array.isArray(b) ? a.concat(b) : a);
+      delete o[eski];
+    }
+  }
+
+  // Doğru yazımlı ve en çok kullanılan araç kalır
+  const sirala = (k, liste) => liste.slice().sort((a, b) =>
+    (sade(b.name) === k) - (sade(a.name) === k) || kullanim(b.id) - kullanim(a.id));
+
+  // İki yazım altında iki kez girilmiş aynı alımlar (aynı gün, tutar farkı 1 TL'den az)
+  function mukerrer(liste) {
+    const sil = new Set(), tutulan = [];
+    liste.forEach(v => {
+      const eslesen = new Set(), yeni = [];
+      (data.fuelLogs || []).filter(l => l.vehicleId === v.id).forEach(l => {
+        const e = tutulan.find(x => !eslesen.has(x) && x.date === l.date && Math.abs((x.amount || 0) - (l.amount || 0)) < 1);
+        if (e) { eslesen.add(e); sil.add(l); if (!e.km && l.km) e.km = l.km; if (!e.liters && l.liters) e.liters = l.liters; }
+        else yeni.push(l);
+      });
+      tutulan.push(...yeni);
+    });
+    return sil;
+  }
+
+  function birlestir() {
+    const hepsi = gruplar();
+    if (!hepsi.length) return;
+    let sayi = 0, silinen = 0;
+    hepsi.forEach(([k, l]) => {
+      const liste = sirala(k, l), ana = liste[0];
+      const kayitSayisi = v => (data.fuelLogs || []).filter(x => x.vehicleId === v.id).length;
+      // Onay öncesi veriyi değiştirmeden mükerrer sayısını hesapla
+      const kopyaKm = (data.fuelLogs || []).map(x => [x, x.km, x.liters]);
+      const sil = mukerrer(liste);
+      const onay = confirm('Bu yazımlar tek araçta birleştirilsin mi?\n\n' +
+        liste.map(v => '• ' + v.name + ' (' + kayitSayisi(v) + ' yakıt kaydı)').join('\n') +
+        '\n\nKalacak araç: ' + ana.name + '\nİki kez girilmiş olup silinecek yakıt kaydı: ' + sil.size);
+      if (!onay) { kopyaKm.forEach(([x, km, lt]) => { if (x.km !== km) x.km = km; if (x.liters !== lt) x.liters = lt; }); return; }
+      data.fuelLogs = data.fuelLogs.filter(x => !sil.has(x));
+      liste.slice(1).forEach(v => {
+        Object.keys(v).forEach(a => {
+          if (a === 'id' || a === 'name' || a === '_m') return;
+          if (ana[a] === undefined || ana[a] === null || ana[a] === '' || (a === 'category' && ana[a] === 'tir' && v[a] && v[a] !== 'tir')) ana[a] = v[a];
+        });
+        data.vehicles = data.vehicles.filter(x => x !== v);
+        degistir(data, v.id, ana.id);
+      });
+      sayi++; silinen += sil.size;
+    });
+    if (!sayi) return;
+    save();
+    ['renderVehicles', 'renderFuelLogs', 'renderTrips', 'renderList', 'updateAlertBanner'].forEach(f => {
+      try { if (typeof window[f] === 'function') window[f](); } catch (e) { console.error(e); }
+    });
+    goster();
+    alert(sayi + ' araç birleştirildi, ' + silinen + ' mükerrer yakıt kaydı silindi.');
+  }
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'plakaBirlestirBtn';
+  btn.style.cssText = 'margin-left:6px; display:none;';
+  btn.addEventListener('click', birlestir);
+  document.getElementById('mzRaporBtn').after(btn);
+  const goster = () => {
+    const n = gruplar().length;
+    btn.style.display = n ? '' : 'none';
+    btn.textContent = '🔗 Aynı plakaları birleştir (' + n + ')';
+  };
+  setInterval(goster, 1500);
+  goster();
 })();
 </script>
 </body>
