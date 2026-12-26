@@ -10047,6 +10047,10 @@ function ensureIrsInboxModal() {
       <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.13</small></h3>
       <button type="button" id="irsInboxClose">Kapat</button>
     </div>
+    <div id="irsGrupSor" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 12px; margin-bottom:10px; border:2px solid #17212F; border-radius:10px;">
+      <b style="font-size:14px;">Hangi gruba yazılacak?</b>
+      <span id="irsGrupBtns" style="display:flex; gap:6px; flex-wrap:wrap;"></span>
+    </div>
     <p style="font-size:12px; color:#5B6B82; margin:0 0 10px;">WhatsApp'ta irsaliye fotoğrafına/PDF'ine basılı tutup <b>Paylaş → Cari Takip</b> deyin; dosya buraya düşer. Bulut girişi açıksa dosyalar tüm cihazlarda (ev, dükkân, telefon) aynı görünür. Üzerindeki irsaliye numarasını yazıp kaydedince aynı numaralı seferin yanında <b>📎 İrsaliye</b> düğmesi çıkar.</p>
     <div id="irsDropZone" style="border:2px dashed #B8C4D6; border-radius:10px; padding:12px; margin-bottom:10px; text-align:center; font-size:13px; color:#3A4657; background:#F7F9FC;">
       <button type="button" id="irsPickBtn" class="primary-btn">📎 Bilgisayardan dosya seç</button>
@@ -10076,9 +10080,29 @@ function ensureIrsInboxModal() {
   return ov;
 }
 function closeIrsInbox() { document.getElementById('irsInboxOverlay').style.display = 'none'; irsFreeUrls(); }
+// Yapay zekayla okunan irsaliyelerin yazılacağı grup (pencere her açıldığında yeniden sorulur)
+let irsSeciliGrup = '';
+function irsGrupSorCiz() {
+  const box = document.getElementById('irsGrupBtns'); if (!box) return;
+  box.innerHTML = catList().map(c => `<button type="button" data-g="${escapeHtml(c.key)}" aria-pressed="${c.key === irsSeciliGrup}" style="${c.key === irsSeciliGrup ? 'background:#17212F; color:#fff; border-color:#17212F;' : ''}">${escapeHtml(c.label)}</button>`).join('');
+  box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    irsSeciliGrup = b.dataset.g;
+    irsGrupSorCiz();
+    // Listede açık satırların grubunu da değiştir (yazılan diğer alanlar korunur)
+    document.querySelectorAll('#irsInboxBody .irsProcGrp').forEach(sel => { sel.value = irsSeciliGrup; sel.dispatchEvent(new Event('change')); });
+  }));
+}
+function irsGrupSecildiMi() {
+  if (irsSeciliGrup && catList().some(c => c.key === irsSeciliGrup)) return true;
+  alert('Önce en üstten irsaliyelerin hangi gruba yazılacağını seçin.');
+  document.getElementById('irsGrupSor').scrollIntoView({ block: 'center' });
+  return false;
+}
 async function openIrsInbox() {
   const ov = ensureIrsInboxModal();
   ov.style.display = 'flex';
+  irsSeciliGrup = '';
+  irsGrupSorCiz();
   await renderIrsInbox();
 }
 
@@ -10156,7 +10180,7 @@ function irsGrupDefs(grup) { return data.tripDefs.filter(t => (t.category || 'ti
 function irsGrupOptions(grup) { return Array.from(new Set(irsGrupDefs(grup).map(t => t.name))).sort((a, b) => a.localeCompare(b, 'tr')).map(n => `<option value="${escapeHtml(n)}"></option>`).join(''); }
 function irsRowInit(r) {
   const veh = data.vehicles.find(v => v.name === irsPrefVeh(r));
-  const grup = (veh && veh.category) || 'tir';
+  const grup = irsSeciliGrup || (veh && veh.category) || 'tir';
   const t = irsDefByText(r.aiUrun, { category: grup });
   return { grup, def: t ? t.name : '', price: t && t.price ? t.price : '' };
 }
@@ -10164,6 +10188,8 @@ function irsRowInit(r) {
 let irsAiBusy = false;
 async function irsAiOkuIsle() {
   if (irsAiBusy) return;
+  if (!irsGrupSecildiMi()) return;
+  const secGrup = irsSeciliGrup;   // okuma sürerken değişmesin
   const stat = document.getElementById('irsAiStat'), btn = document.getElementById('irsAiBtn');
   let c = null;
   try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
@@ -10217,7 +10243,7 @@ async function irsAiOkuIsle() {
         let veh = irsFindVehicle(b.plaka);
         const drv = irsFindDriver(b.sofor, veh);
         if (!veh && drv && drv.vehicleId) veh = data.vehicles.find(v => v.id === drv.vehicleId) || null;
-        const td = irsDefByText(r.aiUrun, veh);
+        const td = irsDefByText(r.aiUrun, { category: secGrup });
         const firmAcc = null;   // firma bilgisi artık okunmuyor
         const mevcut = irsMevcutKayit(no);
         const ayni = mevcut.trips.filter(t => !veh || t.vehicleId === veh.id);   // başka aracın koçanındaki aynı numara ayrı irsaliyedir
@@ -10270,6 +10296,7 @@ async function irsAiOkuIsle() {
 async function irsAiFillForm(recs) {
   const list = recs.filter(r => r && r.blob && !irsIsPdf(r));
   if (!list.length) { irsInboxMsg = 'Okunacak fotoğraf yok.'; await renderIrsInbox(); return; }
+  if (!irsGrupSecildiMi()) { await renderIrsInbox(); return; }
   let post = null;
   let c = null;
   try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
@@ -10483,6 +10510,7 @@ async function renderIrsInbox() {
     grupNotu(id);
   };
   const aracGrubu = id => {
+    if (irsSeciliGrup) return;
     const v = vehByName(q('irsProcVeh', id).value); if (!v) return;
     const sel = q('irsProcGrp', id), g = v.category || 'tir';
     if (sel.value === g) return;
