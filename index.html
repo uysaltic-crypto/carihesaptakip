@@ -10175,9 +10175,20 @@ function irsPrefDef(r) { const veh = irsFindVehicle(r.aiPlaka) || (irsPrefVeh(r)
 // Sefer grubu (data.categories): tanım listesi ve fiyat seçilen gruba göre gelir
 function irsGrupDefs(grup) { return data.tripDefs.filter(t => (t.category || 'tir') === grup); }
 function irsGrupOptions(grup) { return Array.from(new Set(irsGrupDefs(grup).map(t => t.name))).sort((a, b) => a.localeCompare(b, 'tr')).map(n => `<option value="${escapeHtml(n)}"></option>`).join(''); }
+// Aracın standart grubu: araç kaydında Tır dışında bir grup varsa o; yoksa son 12 seferinde en çok kullanılan grup
+function irsVehGrup(veh) {
+  if (!veh) return 'tir';
+  if (veh.category && veh.category !== 'tir') return veh.category;
+  const say = {};
+  data.trips.filter(t => t.vehicleId === veh.id && t.desc).slice(-12).forEach(t => {
+    const g = new Set(data.tripDefs.filter(d => d.name === t.desc).map(d => d.category || 'tir'));
+    if (g.size === 1) { const k = g.values().next().value; say[k] = (say[k] || 0) + 1; }   // adı tek grupta olan tanımlar sayılır
+  });
+  return Object.keys(say).sort((a, b) => say[b] - say[a])[0] || 'tir';
+}
 function irsRowInit(r) {
   const veh = data.vehicles.find(v => v.name === irsPrefVeh(r));
-  const grup = (veh && veh.category) || 'tir';
+  const grup = irsVehGrup(veh);
   const t = irsDefByText(r.aiUrun, { category: grup });
   return { grup, def: t ? t.name : '', price: t && t.price ? t.price : '' };
 }
@@ -10241,7 +10252,7 @@ async function irsAiOkuIsle() {
         let veh = irsFindVehicle(b.plaka);
         const drv = irsFindDriver(b.sofor, veh);
         if (!veh && drv && drv.vehicleId) veh = data.vehicles.find(v => v.id === drv.vehicleId) || null;
-        const td = irsDefByText(r.aiUrun, veh);
+        const td = irsDefByText(r.aiUrun, veh ? { category: irsVehGrup(veh) } : null);
         const firmAcc = null;   // firma bilgisi artık okunmuyor
         const mevcut = irsMevcutKayit(no);
         const ayni = mevcut.trips.filter(t => !veh || t.vehicleId === veh.id);   // başka aracın koçanındaki aynı numara ayrı irsaliyedir
@@ -10508,7 +10519,7 @@ async function renderIrsInbox() {
   };
   const aracGrubu = id => {
     const v = vehByName(q('irsProcVeh', id).value); if (!v) return;
-    const sel = q('irsProcGrp', id), g = v.category || 'tir';
+    const sel = q('irsProcGrp', id), g = irsVehGrup(v);
     if (sel.value === g) return;
     sel.value = g;
     grupDegisti(id);
