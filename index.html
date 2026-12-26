@@ -13606,5 +13606,55 @@ document.getElementById('remList').addEventListener('click', e => {
   document.getElementById('openIrsInboxBtn').addEventListener('click', () => setTimeout(ciz, 0));
 })();
 </script>
+<script>
+// ---- EK: büyük irsaliye resmi, dar işleme alanı ve "Numarası girilenler" araması ----
+(function () {
+  const body = document.getElementById('irsInboxBody');
+  const css = document.createElement('style');
+  css.textContent =
+    // sol: resim (büyük), sağ: işleme alanı (küçük)
+    '#irsInboxBody div:has(> img.irsThumb[title]){flex:0 0 58%!important;position:static!important}' +
+    '#irsInboxBody img.irsThumb[title]{max-height:150vh!important;height:auto}' +
+    '#irsInboxBody div:has(> img.irsThumb[title]) + div{min-width:260px!important;position:sticky;top:48px;align-self:flex-start}' +
+    '#irsInboxBody div:has(> img.irsThumb[title]) + div :is(input,select,button,label){font-size:12px!important}' +
+    '#irsInboxBody div:has(> img.irsThumb[title]) + div :is(input:not([type=checkbox]),select,button){padding:5px 7px!important}' +
+    '@media (max-width:720px){#irsInboxBody div:has(> img.irsThumb[title]){flex-basis:100%!important}#irsInboxBody div:has(> img.irsThumb[title]) + div{position:static}}';
+  document.head.appendChild(css);
+
+  const sar = document.createElement('div');
+  sar.style.cssText = 'margin:14px 0 6px;';
+  sar.innerHTML = '<input type="search" id="irsGirilenAra" placeholder="🔍 İrsaliye ara: no, şoför, plaka veya tarih..." autocomplete="off" style="width:100%; box-sizing:border-box;" />' +
+    '<div style="display:none; font-size:13px; padding:6px 0;">Aramaya uyan irsaliye yok.</div>';
+  const ara = sar.firstElementChild, yok = sar.lastElementChild;
+  let odakta = false;
+  ara.addEventListener('focus', () => { odakta = true; });
+  ara.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ara) odakta = false; }, 0));
+
+  const baslik = () => Array.from(body.children).find(e => e.tagName === 'P' && e.textContent.startsWith('Numarası girilenler'));
+  const suz = () => {
+    const p = baslik(); if (!p) return;
+    const q = ara.value.trim().toLocaleLowerCase('tr-TR');
+    let bulunan = 0;
+    for (let el = p.nextElementSibling; el && el.tagName === 'DIV'; el = el.nextElementSibling) {
+      const no = (el.querySelector('b') || {}).textContent || '';
+      const seferler = irsTripsFor(no.replace('İrs. No:', '').trim())
+        .map(t => fmtDate(t.date) + ' ' + driverVehicleLabelPlain(t)).join(' ');
+      const goster = !q || (el.textContent + ' ' + seferler).toLocaleLowerCase('tr-TR').includes(q);
+      el.style.display = goster ? 'flex' : 'none';
+      if (goster) bulunan++;
+    }
+    yok.style.display = bulunan ? 'none' : 'block';
+  };
+  ara.addEventListener('input', suz);
+  // Liste her yenilendiğinde kutuyu yerine koy
+  new MutationObserver(() => {
+    const p = baslik(); if (!p || sar.nextElementSibling === p) return;
+    const geri = odakta;
+    p.before(sar);
+    suz();
+    if (geri) ara.focus();
+  }).observe(body, { childList: true });
+})();
+</script>
 </body>
 </html>
