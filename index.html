@@ -13724,5 +13724,60 @@ document.getElementById('remList').addEventListener('click', e => {
   new MutationObserver(ekle).observe(body, { childList: true });
 })();
 </script>
+<script>
+// ---- EK: "Seferi düzenle" penceresinde araç grubu düzeltme ----
+(function () {
+  const defInp = document.getElementById('tripEditDefInput');
+  const priceInp = document.getElementById('tripEditPrice');
+  const sel = document.createElement('select');
+  sel.id = 'tripEditGrup';
+  sel.title = 'Araç grubu';
+  defInp.before(sel);
+
+  const arac = () => data.vehicles.find(v => v.id === resolveSearchableId('tripEditVehicle', data.vehicles)) || null;
+  const bul = () => irsGrupDefs(sel.value).find(x => x.name === defInp.value) || null;
+
+  // Sefer listesi seçili gruba göre dolar
+  window.populateTripEditDefSelect = () => {
+    document.getElementById('tripEditDefDatalist').innerHTML = irsGrupOptions(sel.value);
+  };
+
+  const ac = window.openTripEdit;
+  window.openTripEdit = id => {
+    ac(id);
+    const t = data.trips.find(x => x.id === id);
+    const gruplar = Array.from(new Set(data.tripDefs.filter(d => d.name === t.desc).map(d => d.category || 'tir')));
+    const v = data.vehicles.find(x => x.id === t.vehicleId);
+    const aracGrup = (v && v.category) || 'tir';
+    sel.innerHTML = catList().map(c => '<option value="' + escapeHtml(c.key) + '">Araç grubu: ' + escapeHtml(c.label) + '</option>').join('');
+    // Önce daha önce düzeltilen grup, sonra sefer tanımının grubu, sonra aracın grubu
+    sel.value = gruplar.includes(t.irsGrup) ? t.irsGrup : (gruplar.length === 1 ? gruplar[0] : aracGrup);
+    populateTripEditDefSelect();
+  };
+
+  sel.addEventListener('change', () => {
+    populateTripEditDefSelect();
+    const td = bul();
+    if (td) { priceInp.value = td.price || ''; return; }
+    defInp.value = '';
+    priceInp.value = '';
+    defInp.focus();
+  });
+  document.getElementById('tripEditVehicle').addEventListener('input', () => {
+    const v = arac(); if (!v) return;
+    const g = irsVehGrup(v);
+    if (g === sel.value) return;
+    sel.value = g;
+    sel.dispatchEvent(new Event('change'));
+  });
+  defInp.addEventListener('input', () => { const td = bul(); if (td) priceInp.value = td.price; });
+  // Kayıt başarılıysa seçilen grubu seferde sakla
+  document.getElementById('tripEditSave').addEventListener('click', () => {
+    if (document.getElementById('tripEditModalOverlay').style.display !== 'none') return;
+    const t = data.trips.find(x => x.id === editingTripId);
+    if (t && t.irsGrup !== sel.value) { t.irsGrup = sel.value; save(); }
+  });
+})();
+</script>
 </body>
 </html>
