@@ -10080,20 +10080,17 @@ function ensureIrsInboxModal() {
   return ov;
 }
 function closeIrsInbox() { document.getElementById('irsInboxOverlay').style.display = 'none'; irsFreeUrls(); }
-// Yapay zekayla okunan irsaliyelerin yazılacağı grup (pencere her açıldığında yeniden sorulur)
-let irsSeciliGrup = '';
+// Gelen irsaliyelerin yazılacağı sefer sayfası (pencere her açıldığında yeniden sorulur)
+let irsSeciliGrup;   // undefined: seçilmedi, null: ilk sayfa, aksi halde sayfa id'si
+function irsGrupSayfalari() { return [{ id: null, name: data.genelSeferPageName || 'Genel' }].concat(data.seferSayfalari || []); }
 function irsGrupSorCiz() {
   const box = document.getElementById('irsGrupBtns'); if (!box) return;
-  box.innerHTML = catList().map(c => `<button type="button" data-g="${escapeHtml(c.key)}" aria-pressed="${c.key === irsSeciliGrup}" style="${c.key === irsSeciliGrup ? 'background:#17212F; color:#fff; border-color:#17212F;' : ''}">${escapeHtml(c.label)}</button>`).join('');
-  box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-    irsSeciliGrup = b.dataset.g;
-    irsGrupSorCiz();
-    // Listede açık satırların grubunu da değiştir (yazılan diğer alanlar korunur)
-    document.querySelectorAll('#irsInboxBody .irsProcGrp').forEach(sel => { sel.value = irsSeciliGrup; sel.dispatchEvent(new Event('change')); });
-  }));
+  const pages = irsGrupSayfalari();
+  box.innerHTML = pages.map((p, i) => `<button type="button" data-i="${i}" aria-pressed="${p.id === irsSeciliGrup}" style="${p.id === irsSeciliGrup ? 'background:#17212F; color:#fff; border-color:#17212F;' : ''}">${escapeHtml(p.name)}</button>`).join('');
+  box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { irsSeciliGrup = pages[b.dataset.i].id; irsGrupSorCiz(); }));
 }
 function irsGrupSecildiMi() {
-  if (irsSeciliGrup && catList().some(c => c.key === irsSeciliGrup)) return true;
+  if (irsGrupSayfalari().some(p => p.id === irsSeciliGrup)) return true;
   alert('Önce en üstten irsaliyelerin hangi gruba yazılacağını seçin.');
   document.getElementById('irsGrupSor').scrollIntoView({ block: 'center' });
   return false;
@@ -10101,7 +10098,7 @@ function irsGrupSecildiMi() {
 async function openIrsInbox() {
   const ov = ensureIrsInboxModal();
   ov.style.display = 'flex';
-  irsSeciliGrup = '';
+  irsSeciliGrup = undefined;
   irsGrupSorCiz();
   await renderIrsInbox();
 }
@@ -10130,7 +10127,7 @@ function irsFindDef(metin, veh) {
 // o: {no, date, driver, veh, td, price, firmAccId, firmAmount}
 function irsIsleCore(o) {
   const trip = { id: 'trip_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), irsaliyeNo: o.no, driverId: o.driver.id, vehicleId: o.veh.id, date: o.date, desc: o.td.name, price: o.price,
-    pageId: (typeof activeSeferPageId !== 'undefined' && activeSeferPageId && activeSeferPageId !== '__ALL__') ? activeSeferPageId : null, linkedTxId: null, firmTxId: null };
+    pageId: irsSeciliGrup || null, linkedTxId: null, firmTxId: null };
   upsertTripTx(trip);
   data.trips.push(trip);
   const firmAcc = null;
@@ -10180,7 +10177,7 @@ function irsGrupDefs(grup) { return data.tripDefs.filter(t => (t.category || 'ti
 function irsGrupOptions(grup) { return Array.from(new Set(irsGrupDefs(grup).map(t => t.name))).sort((a, b) => a.localeCompare(b, 'tr')).map(n => `<option value="${escapeHtml(n)}"></option>`).join(''); }
 function irsRowInit(r) {
   const veh = data.vehicles.find(v => v.name === irsPrefVeh(r));
-  const grup = irsSeciliGrup || (veh && veh.category) || 'tir';
+  const grup = (veh && veh.category) || 'tir';
   const t = irsDefByText(r.aiUrun, { category: grup });
   return { grup, def: t ? t.name : '', price: t && t.price ? t.price : '' };
 }
@@ -10189,7 +10186,6 @@ let irsAiBusy = false;
 async function irsAiOkuIsle() {
   if (irsAiBusy) return;
   if (!irsGrupSecildiMi()) return;
-  const secGrup = irsSeciliGrup;   // okuma sürerken değişmesin
   const stat = document.getElementById('irsAiStat'), btn = document.getElementById('irsAiBtn');
   let c = null;
   try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
@@ -10220,6 +10216,8 @@ async function irsAiOkuIsle() {
   const pdfN = pending.length - imgs.length;
   if (!imgs.length) { irsInboxMsg = pending.length ? 'Bekleyenler PDF; yapay zeka yalnızca fotoğrafları okuyabilir, PDF\'lerin numarasını elle girin.' : 'Numara bekleyen dosya yok.'; await renderIrsInbox(); return; }
   irsAiBusy = true; btn.disabled = true;
+  const grupBtns = document.getElementById('irsGrupBtns');
+  grupBtns.style.pointerEvents = 'none'; grupBtns.style.opacity = '0.6';   // işlem sürerken grup değişmesin
   const sonuc = { islendi: 0, eklendi: 0, onerildi: 0, hata: 0, notlar: [] };
   const num = v => parseFloat(String(v == null ? '' : v).replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.')) || 0;
   try {
@@ -10243,7 +10241,7 @@ async function irsAiOkuIsle() {
         let veh = irsFindVehicle(b.plaka);
         const drv = irsFindDriver(b.sofor, veh);
         if (!veh && drv && drv.vehicleId) veh = data.vehicles.find(v => v.id === drv.vehicleId) || null;
-        const td = irsDefByText(r.aiUrun, { category: secGrup });
+        const td = irsDefByText(r.aiUrun, veh);
         const firmAcc = null;   // firma bilgisi artık okunmuyor
         const mevcut = irsMevcutKayit(no);
         const ayni = mevcut.trips.filter(t => !veh || t.vehicleId === veh.id);   // başka aracın koçanındaki aynı numara ayrı irsaliyedir
@@ -10286,7 +10284,7 @@ async function irsAiOkuIsle() {
     }
     save();
     try { renderTrips(); renderList(); } catch (e) {}
-  } finally { irsAiBusy = false; btn.disabled = false; stat.textContent = ''; }
+  } finally { irsAiBusy = false; btn.disabled = false; stat.textContent = ''; grupBtns.style.pointerEvents = ''; grupBtns.style.opacity = ''; }
   irsInboxMsg = '🤖 ' + sonuc.islendi + ' irsaliye sefer + cariye işlendi, ' + sonuc.eklendi + ' görsel daha önce işlenmiş kayda eklendi, ' + sonuc.onerildi + ' tanesi kontrolünüz için forma dolduruldu' + (sonuc.hata ? ', ' + sonuc.hata + ' hata' : '') + (pdfN ? ', ' + pdfN + ' PDF atlandı' : '') + '.' +
     (sonuc.notlar.length ? ' Kontrol: ' + sonuc.notlar.slice(0, 6).join(' | ') : '') + ' Yapay zeka okumasını mutlaka kontrol edin; yanlışsa "Numarayı değiştir" ile geri alın.';
   await renderIrsInbox();
@@ -10296,7 +10294,6 @@ async function irsAiOkuIsle() {
 async function irsAiFillForm(recs) {
   const list = recs.filter(r => r && r.blob && !irsIsPdf(r));
   if (!list.length) { irsInboxMsg = 'Okunacak fotoğraf yok.'; await renderIrsInbox(); return; }
-  if (!irsGrupSecildiMi()) { await renderIrsInbox(); return; }
   let post = null;
   let c = null;
   try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
@@ -10510,7 +10507,6 @@ async function renderIrsInbox() {
     grupNotu(id);
   };
   const aracGrubu = id => {
-    if (irsSeciliGrup) return;
     const v = vehByName(q('irsProcVeh', id).value); if (!v) return;
     const sel = q('irsProcGrp', id), g = v.category || 'tir';
     if (sel.value === g) return;
@@ -10548,6 +10544,7 @@ async function renderIrsInbox() {
   body.querySelectorAll('.irsNoInput').forEach(i => { i.addEventListener('input', () => mevcutGoster(i.dataset.id)); mevcutGoster(i.dataset.id); });
   body.querySelectorAll('.irsProcBtn').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.id, r = byId(id); if (!r) return;
+    if (!irsGrupSecildiMi()) return;
     const noInp = q('irsNoInput', id);
     const no = noInp.value.trim();
     const date = q('irsProcDate', id).value;
