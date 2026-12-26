@@ -13500,5 +13500,111 @@ document.getElementById('remList').addEventListener('click', e => {
   };
 })();
 </script>
+<script>
+// ---- EK: Gelen irsaliyeler penceresi için tam ekran + işlenmiş irsaliyeye sadece görsel yükleme ----
+(function () {
+  const ov = ensureIrsInboxModal();
+  const box = ov.querySelector('.modal-box');
+  const head = box.firstElementChild;          // başlık + Kapat satırı
+  const kapat = ov.querySelector('#irsInboxClose');
+
+  const css = document.createElement('style');
+  css.textContent =
+    '#irsInboxOverlay .modal-box.irs-tam{width:100vw!important;max-width:100vw!important;height:100vh!important;height:100dvh!important;max-height:100dvh!important;border-radius:0!important;box-sizing:border-box;animation:none}' +
+    '#irsInboxOverlay .modal-box.irs-tam img.irsThumb[title]{max-height:88vh!important}' +
+    '#irsInboxOverlay .irs-bas{position:sticky;top:-20px;z-index:5;background:var(--surface,#fff);padding:8px 0;flex-wrap:wrap}' +
+    '@media (max-width:720px){#irsInboxOverlay .irs-bas{top:-16px}}';
+  document.head.appendChild(css);
+  head.classList.add('irs-bas');
+
+  // 1) Tam ekran / küçült (seçim hatırlanır)
+  const tamBtn = document.createElement('button');
+  tamBtn.type = 'button';
+  tamBtn.id = 'irsTamBtn';
+  const tamAyarla = tam => {
+    box.classList.toggle('irs-tam', tam);
+    tamBtn.textContent = tam ? '🗗 Küçült' : '⛶ Tam ekran';
+    try { localStorage.setItem('irs-tam-ekran', tam ? '1' : '0'); } catch (e) {}
+  };
+  tamBtn.addEventListener('click', () => tamAyarla(!box.classList.contains('irs-tam')));
+  const sag = document.createElement('span');
+  sag.style.cssText = 'display:flex; gap:6px; margin-left:auto;';
+  head.appendChild(sag);
+  sag.append(tamBtn, kapat);
+  let kayitli = false;
+  try { kayitli = localStorage.getItem('irs-tam-ekran') === '1'; } catch (e) {}
+  tamAyarla(kayitli);
+
+  // 2) İşlenmiş (seferi olan) irsaliyeye yalnızca görsel yükleme: sefer / cari oluşturmaz
+  const alan = document.createElement('details');
+  alan.id = 'irsSadeceGorsel';
+  alan.style.cssText = 'border:1px solid #B7E2CC; background:#F3FBF7; border-radius:10px; padding:10px 12px; margin-bottom:10px;';
+  alan.innerHTML =
+    '<summary style="font-weight:600; cursor:pointer;">🖼 İşlenmiş irsaliyeye sadece görsel yükle</summary>' +
+    '<p style="font-size:12px; color:#5B6B82; margin:6px 0;">Görseli eksik kayıtlar aşağıda. Yeni sefer veya cari hareketi oluşturulmaz.</p>' +
+    '<input type="search" id="irsGorselAra" placeholder="İrsaliye no, şoför, plaka veya tarih ara..." style="width:100%; box-sizing:border-box;" />' +
+    '<div id="irsGorselListe" style="max-height:45vh; overflow-y:auto; margin-top:6px;"></div>' +
+    '<input type="file" id="irsGorselSec" accept="image/*,application/pdf,.pdf" multiple style="display:none;" />';
+  ov.querySelector('#irsDropZone').before(alan);
+
+  const ara = alan.querySelector('#irsGorselAra');
+  const liste = alan.querySelector('#irsGorselListe');
+  const sec = alan.querySelector('#irsGorselSec');
+  let hedefNo = '';
+
+  const ciz = async () => {
+    if (!alan.open) return;
+    await irsReloadIdx();
+    const gruplar = new Map();   // aynı numara (ve -2'li 2. şoför kaydı) tek satır
+    (data.trips || []).forEach(t => {
+      const k = irsNorm(t.irsaliyeNo);
+      if (!k || window.irsFileIdx.has(k)) return;
+      if (!gruplar.has(k)) gruplar.set(k, []);
+      gruplar.get(k).push(t);
+    });
+    const q = ara.value.trim().toLocaleLowerCase('tr-TR');
+    const satirlar = Array.from(gruplar.values()).map(ts => ({
+      no: String(ts[0].irsaliyeNo).trim().replace(/-\d$/, ''),
+      tarih: ts[0].date,
+      ozet: irsSeferOzet(ts)
+    })).filter(s => !q || (s.no + ' ' + s.ozet).toLocaleLowerCase('tr-TR').includes(q))
+      .sort((a, b) => new Date(b.tarih) - new Date(a.tarih));
+    liste.innerHTML = satirlar.slice(0, 50).map(s =>
+      '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:6px 0; border-bottom:1px solid #E7EAF0; font-size:13px;">' +
+      '<span><b>' + escapeHtml(s.no) + '</b> · ' + escapeHtml(s.ozet) + '</span>' +
+      '<button type="button" data-no="' + escapeHtml(s.no) + '">📷 Görsel yükle</button></div>').join('') ||
+      '<div style="font-size:13px; padding:6px 0;">' + (q ? 'Aramaya uyan, görseli eksik kayıt yok.' : 'Görseli eksik kayıt yok.') + '</div>';
+    if (satirlar.length > 50) liste.insertAdjacentHTML('beforeend', '<div style="font-size:12px; color:#5B6B82; padding:6px 0;">' + satirlar.length + ' kayıttan en yeni 50 tanesi gösteriliyor; diğerleri için arama yapın.</div>');
+  };
+
+  alan.addEventListener('toggle', ciz);
+  ara.addEventListener('input', ciz);
+  liste.addEventListener('click', e => {
+    const b = e.target.closest('button[data-no]');
+    if (!b) return;
+    hedefNo = b.dataset.no;
+    sec.click();
+  });
+  sec.addEventListener('change', async () => {
+    const no = hedefNo;
+    const files = Array.from(sec.files || []).filter(f => f.size > 0 && (/^image\/|pdf/i.test(f.type) || /\.(pdf|jpe?g|png|webp|gif)$/i.test(f.name)));
+    sec.value = '';
+    if (!no || !files.length) return;
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        await irsInboxPut({
+          id: 'up_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 7),
+          name: f.name || 'irsaliye-' + no, type: f.type || '', blob: f, sharedAt: Date.now(), irsNo: no
+        });
+      }
+      irsInboxMsg = '📎 İrsaliye ' + no + ' görseli mevcut kayda eklendi. Yeni sefer / cari hareketi oluşturulmadı.';
+      await renderIrsInbox();
+      await ciz();
+    } catch (err) { alert('Görsel kaydedilemedi: ' + err.message); }
+  });
+  document.getElementById('openIrsInboxBtn').addEventListener('click', () => setTimeout(ciz, 0));
+})();
+</script>
 </body>
 </html>
