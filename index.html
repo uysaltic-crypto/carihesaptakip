@@ -13656,5 +13656,73 @@ document.getElementById('remList').addEventListener('click', e => {
   }).observe(body, { childList: true });
 })();
 </script>
+<script>
+// ---- EK: "Numarası girilenler" satırlarında sefer düzenleme (programın kendi düzenleme penceresi) ----
+(function () {
+  const body = document.getElementById('irsInboxBody');
+  const pencere = document.getElementById('tripEditModalOverlay');
+  let acik = null;   // { id, eskiNo, once }
+
+  const duzenle = id => {
+    const t = data.trips.find(x => x.id === id); if (!t) return;
+    acik = { id, eskiNo: t.irsaliyeNo, once: JSON.stringify(t) };
+    openTripEdit(id);
+    pencere.style.zIndex = '30';   // irsaliye penceresinin üstünde görünsün
+  };
+
+  // Düzenleme penceresi kapanınca: numara değiştiyse görseli taşı, listeyi yenile
+  new MutationObserver(async () => {
+    if (!acik || pencere.style.display !== 'none') return;
+    const { id, eskiNo, once } = acik; acik = null;
+    pencere.style.zIndex = '';
+    const t = data.trips.find(x => x.id === id);
+    if (!t || JSON.stringify(t) === once) return;   // Vazgeç
+    const eski = irsNorm(eskiNo), yeni = irsNorm(t.irsaliyeNo);
+    // Eski numarayı kullanan başka sefer kalmadıysa görsel yeni numaraya geçer
+    if (eski && yeni && eski !== yeni && !irsTripsFor(eskiNo).length) {
+      const recs = (await irsInboxAll()).filter(r => irsNorm(r.irsNo) === eski);
+      for (const r of recs) { r.irsNo = String(t.irsaliyeNo).trim().replace(/-\d$/, ''); await irsInboxPut(r); }
+    }
+    const kutu = document.querySelector('#irsInboxOverlay .modal-box'), y = kutu.scrollTop;
+    irsInboxMsg = 'Sefer güncellendi.';
+    await renderIrsInbox();
+    kutu.scrollTop = y;
+  }).observe(pencere, { attributes: true, attributeFilter: ['style'] });
+
+  const sec = (satir, seferler) => {
+    const eski = satir.querySelector('.irsSeferSec');
+    if (eski) { eski.remove(); return; }
+    const d = document.createElement('div');
+    d.className = 'irsSeferSec';
+    d.style.cssText = 'flex-basis:100%; display:flex; flex-direction:column; gap:4px; align-items:flex-start;';
+    seferler.forEach(t => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = '✎ ' + fmtDate(t.date) + ' — ' + driverVehicleLabelPlain(t);
+      b.addEventListener('click', () => duzenle(t.id));
+      d.appendChild(b);
+    });
+    satir.appendChild(d);
+  };
+
+  const ekle = () => body.querySelectorAll('.irsReopenBtn').forEach(r => {
+    const grup = r.parentElement;
+    if (grup.querySelector('.irsDuzenleBtn')) return;
+    const satir = grup.parentElement.parentElement;
+    const no = (satir.querySelector('b') || {}).textContent.replace('İrs. No:', '').trim();
+    if (!irsTripsFor(no).length) return;   // sefer yoksa düzenlenecek kayıt da yok
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'irsDuzenleBtn';
+    b.textContent = '✎ Düzenle';
+    b.addEventListener('click', () => {
+      const s = irsTripsFor(no);
+      if (s.length === 1) duzenle(s[0].id); else if (s.length) sec(satir, s);
+    });
+    grup.prepend(b);
+  });
+  new MutationObserver(ekle).observe(body, { childList: true });
+})();
+</script>
 </body>
 </html>
