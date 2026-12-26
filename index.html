@@ -13779,5 +13779,117 @@ document.getElementById('remList').addEventListener('click', e => {
   });
 })();
 </script>
+<script>
+// ---- EK: "Mazot raporundan al" düğmesi Excel / CSV / rapor sayfası (.html) dosyasını da kabul eder ----
+(function () {
+  const inp = document.getElementById('mzRaporFile');
+  const eskiAktar = inp.onchange;             // programın kendi aktarımı (.json)
+  inp.accept = '.json,.xlsx,.xls,.csv,.html';
+
+  const sayi = v => {
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    let s = String(v == null ? '' : v).replace(/[^\d.,-]/g, '');
+    if (!s) return null;
+    if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+    const n = Number(s);
+    return isNaN(n) ? null : n;
+  };
+  const iso = (y, m, d) => y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  const tarih = v => {
+    if (typeof v === 'number') {
+      if (v < 43000 || v > 55000) return null;            // Excel tarih sayısı
+      return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
+    }
+    const m = String(v == null ? '' : v).trim().match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})$/);
+    return m && +m[2] <= 12 && +m[1] <= 31 ? iso(m[3], m[2], m[1]) : null;
+  };
+  const metin = v => String(v == null ? '' : v).trim();
+  const plakaBul = s => { const m = metin(s).toLocaleUpperCase('tr-TR').match(/\d{2}\s*[A-Z]{1,3}\s*\d{2,4}/); return m ? m[0].replace(/\s+/g, ' ') : ''; };
+  const kayit = (plaka, t, tl, litre, km) => ({ plaka, tarih: t, tl: Math.round(tl * 100) / 100, litre: litre || 0, km: km || null });
+
+  // 1. düzen: tarihler yan yana; altında tutar, litre, ana km, son km satırları
+  function yanYana(rows) {
+    const out = [];
+    rows.forEach((r, i) => {
+      const gunler = [];
+      (r || []).forEach((c, j) => { const t = tarih(c); if (t) gunler.push([j, t]); });
+      if (gunler.length < 20 || i + 4 >= rows.length) return;
+      const plaka = plakaBul((rows[i + 1] || []).map(metin).find(c => c));
+      if (!plaka) return;
+      gunler.forEach(([j, t]) => {
+        const al = k => sayi((rows[i + 1 + k] || [])[j]);
+        if (al(0) > 0) out.push(kayit(plaka, t, al(0), al(1), al(3)));
+      });
+    });
+    return out;
+  }
+  // 2. düzen: alt alta; TARİH | TL | LİTRE | ANA KM | SON KM sütunları
+  function altAlta(rows, sayfaAdi) {
+    const out = [];
+    const bas = c => metin(c).toLocaleUpperCase('tr-TR');
+    rows.forEach((r, i) => {
+      (r || []).forEach((c, j) => {
+        if (bas(c) !== 'TARİH' || bas(r[j + 1]) !== 'TL') return;
+        let plaka = '';
+        for (let k = i - 1; k >= 0 && k >= i - 3 && !plaka; k--) plaka = plakaBul((rows[k] || [])[j]);
+        plaka = plaka || plakaBul(sayfaAdi);
+        if (!plaka) return;
+        for (let k = i + 1; k < rows.length; k++) {
+          const s = rows[k] || [];
+          if (bas(s[j]) === 'TARİH') break;
+          const t = tarih(s[j]), tl = sayi(s[j + 1]);
+          if (t && tl > 0) out.push(kayit(plaka, t, tl, sayi(s[j + 2]), sayi(s[j + 4])));
+        }
+      });
+    });
+    return out;
+  }
+
+  async function oku(f) {
+    if (/\.html?$/i.test(f.name)) {                        // "Mazot Alanlar Raporu" sayfası
+      const m = (await f.text()).match(/let DATA=(\{.*?\]\});/);
+      if (!m) throw new Error('Bu sayfada mazot verisi bulunamadı.');
+      return Object.entries(JSON.parse(m[1])).flatMap(([p, rs]) =>
+        rs.filter(r => tarih(r[0]) && r[1] > 0).map(r => kayit(p, tarih(r[0]), r[1], r[2], r[4])));
+    }
+    let sayfalar;
+    if (/\.csv$/i.test(f.name)) {
+      const buf = await f.arrayBuffer();
+      let txt;
+      try { txt = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { txt = new TextDecoder('windows-1254').decode(buf); }
+      sayfalar = [['', txt.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.split(';'))]];
+    } else {
+      const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: 'array' });
+      sayfalar = wb.SheetNames.map(n => [n, XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' })]);
+    }
+    // Aynı kayıt iki sayfada da varsa bir kez alınır
+    const enCok = new Map();
+    sayfalar.forEach(([ad, rows]) => {
+      const bu = new Map();
+      yanYana(rows).concat(altAlta(rows, ad)).forEach(k => {
+        const a = k.plaka.replace(/\s/g, '') + '|' + k.tarih + '|' + Number(k.litre).toFixed(2);
+        if (!bu.has(a)) bu.set(a, []);
+        bu.get(a).push(k);
+      });
+      bu.forEach((v, a) => { if (!enCok.has(a) || enCok.get(a).length < v.length) enCok.set(a, v); });
+    });
+    return Array.from(enCok.values()).flat();
+  }
+
+  inp.onchange = async function () {
+    const f = inp.files[0]; if (!f) return;
+    if (/\.json$/i.test(f.name)) return eskiAktar.call(inp);
+    try {
+      const kayitlar = await oku(f);
+      if (!kayitlar.length) throw new Error('Dosyada tarih, plaka ve tutar içeren mazot kaydı bulunamadı.');
+      // Okunan kayıtları programın kendi aktarımına ver (mükerrer kontrolü ve onay orada)
+      const dt = new DataTransfer();
+      dt.items.add(new File([JSON.stringify({ tur: 'mazot-raporu', kayitlar })], 'aktarim.json', { type: 'application/json' }));
+      inp.files = dt.files;
+      await eskiAktar.call(inp);
+    } catch (e) { alert('Aktarılamadı: ' + e.message); inp.value = ''; }
+  };
+})();
+</script>
 </body>
 </html>
