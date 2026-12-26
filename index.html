@@ -7406,9 +7406,10 @@ function tripCategoryOf(trip) {
   return 'tir';
 }
 
-const _fkNormMemo = new Map();
+var _fkNormMemo;   // load() bu satirdan once calistigi icin const degil
 function fkNormName(v) {
   const k = String(v == null ? '' : v);
+  if (!_fkNormMemo) _fkNormMemo = new Map();
   let r = _fkNormMemo.get(k);
   if (r === undefined) {
     r = k.replace(/[ıİIşŞğĞüÜöÖçÇ]/g, c => ({'ı':'i','İ':'i','I':'i','ş':'s','Ş':'s','ğ':'g','Ğ':'g','ü':'u','Ü':'u','ö':'o','Ö':'o','ç':'c','Ç':'c'}[c]))
