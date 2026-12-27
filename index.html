@@ -14051,10 +14051,25 @@ document.getElementById('remList').addEventListener('click', e => {
   const liste = document.getElementById('priceControlList');
   const cubuk = document.createElement('div');
   cubuk.style.cssText = 'display:none; gap:8px; flex-wrap:wrap; align-items:center; margin:0 0 8px;';
-  cubuk.innerHTML = '<button type="button" id="pcTopluBtn" class="primary-btn"></button><button type="button" id="pcDogruBtn" style="display:none;"></button>';
+  cubuk.innerHTML = '<button type="button" id="pcTopluBtn" class="primary-btn"></button><button type="button" id="pcDogruBtn" style="display:none;"></button><span style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"><select id="pcGrupSec" style="width:auto;"></select><button type="button" id="pcGrupBtn" class="primary-btn"></button></span>';
   liste.before(cubuk);
   const toplu = cubuk.querySelector('#pcTopluBtn'), dogru = cubuk.querySelector('#pcDogruBtn');
 
+  const grupSec = cubuk.querySelector('#pcGrupSec'), grupBtn = cubuk.querySelector('#pcGrupBtn');
+  let grupElle = false;
+  // Seçilen grupta aynı adlı sefer tanımı
+  const grupTanim = (t, g) => irsGrupDefs(g).find(d => d.name === t.desc) ||
+    irsGrupDefs(g).find(d => fkNormName(d.name) === fkNormName(t.desc)) || null;
+  const ayni = (t, d) => !!d && Math.abs(Number(d.price || 0) - Number(t.price || 0)) <= 0.009;
+  // Penceredeki satırlarla aynı sırada uyumsuz seferler
+  const uyumsuz = () => data.trips.filter(t => {
+    if (activePriceControlCategory === 'all') return true;
+    const v = t.vehicleId ? data.vehicles.find(x => x.id === t.vehicleId) : null;
+    return v && (v.category || 'tir') === activePriceControlCategory;
+  }).filter(t => {
+    const d = computeExpectedTripDef(t);
+    return !d || Math.abs(Number(t.price || 0) - d.price) > 0.009;
+  }).sort((a, b) => b.date.localeCompare(a.date));
   const secili = () => Array.from(liste.querySelectorAll('.pcSec:checked'))
     .map(c => data.trips.find(t => t.id === c.dataset.id)).filter(Boolean);
   // Yazılan tutar başka bir araç grubunun fiyatıyla birebir aynıysa o grubu verir
@@ -14069,8 +14084,21 @@ document.getElementById('remList').addEventListener('click', e => {
 
   const sayac = () => {
     const s = secili();
-    toplu.textContent = 'Seçilenleri tanıma göre düzelt (' + s.length + ')';
-    toplu.disabled = !s.length;
+    toplu.style.display = liste.querySelector('.fixPriceBtn') ? '' : 'none';
+    toplu.disabled = !s.filter(t => computeExpectedTripDef(t)).length;
+    toplu.textContent = 'Seçilenleri tanıma göre düzelt (' + s.filter(t => computeExpectedTripDef(t)).length + ')';
+    // Her grup için: kaç seferin adı ve fiyatı tutuyor
+    const onceki = grupSec.value;
+    const say = catList().map(c => ({ c,
+      fiyat: s.filter(t => ayni(t, grupTanim(t, c.key))).length,
+      ad: s.filter(t => grupTanim(t, c.key)).length }));
+    grupSec.innerHTML = say.map(x => '<option value="' + escapeHtml(x.c.key) + '">' + escapeHtml(x.c.label) +
+      ' grubu (' + x.ad + ' tanım var, ' + x.fiyat + ' fiyat aynı)</option>').join('');
+    const enIyi = say.slice().sort((a, b) => b.fiyat - a.fiyat || b.ad - a.ad)[0];
+    grupSec.value = grupElle && onceki ? onceki : (enIyi ? enIyi.c.key : 'tir');
+    const n2 = s.filter(t => grupTanim(t, grupSec.value)).length;
+    grupBtn.textContent = 'Seçilenleri bu gruba göre düzelt (' + n2 + ')';
+    grupBtn.disabled = !n2;
     const n = s.filter(baskaGrup).length;
     dogru.style.display = n ? '' : 'none';
     dogru.textContent = 'Yazılan fiyat doğru, değiştirme (' + n + ')';
@@ -14078,7 +14106,7 @@ document.getElementById('remList').addEventListener('click', e => {
   const yenile = () => { renderPriceControl(); renderTrips(); renderList(); };
 
   toplu.addEventListener('click', () => {
-    const is = secili().map(t => ({ t, yeni: Number(computeExpectedTripDef(t).price || 0), eski: Number(t.price || 0) }));
+    const is = secili().filter(t => computeExpectedTripDef(t)).map(t => ({ t, yeni: Number(computeExpectedTripDef(t).price || 0), eski: Number(t.price || 0) }));
     if (!is.length) return;
     const fark = is.reduce((a, x) => a + x.yeni - x.eski, 0);
     if (!confirm(is.length + ' seferin fiyatı ve şoför carisi güncellensin mi?\nToplam fark: ' + (fark > 0 ? '+' : '') + fmt(fark) + '\n\n' +
@@ -14097,18 +14125,41 @@ document.getElementById('remList').addEventListener('click', e => {
     yenile();
   });
 
+  grupSec.addEventListener('change', () => { grupElle = true; sayac(); });
+  grupBtn.addEventListener('click', () => {
+    const g = grupSec.value;
+    const is = secili().map(t => ({ t, d: grupTanim(t, g) })).filter(x => x.d);
+    if (!is.length) return;
+    const degisen = is.filter(x => !ayni(x.t, x.d));
+    const fark = degisen.reduce((a, x) => a + Number(x.d.price || 0) - Number(x.t.price || 0), 0);
+    const atlanan = secili().length - is.length;
+    if (!confirm(is.length + ' sefer "' + catLabelOf(g) + '" grubuna kaydedilsin mi?\n' +
+      (degisen.length ? degisen.length + ' seferin tutarı ve carisi DEĞİŞECEK. Toplam fark: ' + (fark > 0 ? '+' : '') + fmt(fark) : 'Hiçbir tutar değişmeyecek.') +
+      (atlanan ? '\n' + atlanan + ' seferin bu grupta tanımı yok, onlara dokunulmayacak.' : '') +
+      (degisen.length ? '\n\n' + kisalt(degisen.map(x => satir(x.t) + ': ' + fmt(x.t.price || 0) + ' → ' + fmt(x.d.price || 0))) : ''))) return;
+    is.forEach(x => {
+      const degisti = !ayni(x.t, x.d) || x.t.desc !== x.d.name;
+      x.t.irsGrup = g;
+      x.t.desc = x.d.name;
+      if (degisti) { x.t.price = Number(x.d.price || 0); upsertTripTx(x.t); }
+    });
+    save();
+    yenile();
+  });
+
   const hazirla = () => {
-    const dugmeler = liste.querySelectorAll('.fixPriceBtn');
-    cubuk.style.display = dugmeler.length ? 'flex' : 'none';
-    if (!dugmeler.length || liste.querySelector('.pcSec')) return;
+    const satirlar = liste.querySelectorAll('tbody tr');
+    cubuk.style.display = satirlar.length ? 'flex' : 'none';
+    if (!satirlar.length || liste.querySelector('.pcSec')) return;
+    const seferler = uyumsuz();
+    grupElle = false;
     const basSatir = liste.querySelector('thead tr');
     basSatir.insertAdjacentHTML('afterbegin', '<th><input type="checkbox" id="pcHepsi" checked title="Tümünü seç" /></th>');
-    liste.querySelectorAll('tbody tr').forEach(tr => {
-      const b = tr.querySelector('.fixPriceBtn');
+    satirlar.forEach((tr, i) => {
       const td = document.createElement('td');
-      if (b) {
+      if (seferler[i]) {
         const c = document.createElement('input');
-        c.type = 'checkbox'; c.className = 'pcSec'; c.checked = true; c.dataset.id = b.dataset.id;
+        c.type = 'checkbox'; c.className = 'pcSec'; c.checked = true; c.dataset.id = seferler[i].id;
         c.addEventListener('change', sayac);
         td.appendChild(c);
       }
