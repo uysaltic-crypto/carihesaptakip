@@ -10060,7 +10060,7 @@ function ensureIrsInboxModal() {
   ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:92vh; overflow-y:auto;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
       <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.13</small></h3>
-      <button type="button" id="irsInboxClose">Kapat</button>
+      <span style="display:flex; gap:8px;"><button type="button" id="irsBoyutBtn" onclick="irsBoyutDegistir()">⛶ Büyüt</button><button type="button" id="irsInboxClose">Kapat</button></span>
     </div>
     <div id="irsGrupSor" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 12px; margin-bottom:10px; border:2px solid #17212F; border-radius:10px;">
       <b style="font-size:14px;">Hangi gruba yazılacak?</b>
@@ -10098,6 +10098,17 @@ function closeIrsInbox() { document.getElementById('irsInboxOverlay').style.disp
 // Gelen irsaliyelerin yazılacağı sefer sayfası (pencere her açıldığında yeniden sorulur)
 let irsSeciliGrup;   // undefined: seçilmedi, null: ilk sayfa, aksi halde sayfa id'si
 function irsGrupSayfalari() { return [{ id: null, name: data.genelSeferPageName || 'Genel' }].concat(data.seferSayfalari || []); }
+// Gelen irsaliyeler penceresini tam ekran yapar / eski boyutuna döndürür
+function irsBoyutDegistir() {
+  const box = document.querySelector('#irsInboxOverlay .modal-box'), buyuk = !box.dataset.buyuk;
+  box.dataset.buyuk = buyuk ? '1' : '';
+  box.style.width = buyuk ? '100vw' : '1240px';
+  box.style.maxWidth = buyuk ? '100vw' : '97vw';
+  box.style.height = buyuk ? '100vh' : '';
+  box.style.maxHeight = buyuk ? '100vh' : '92vh';
+  box.style.borderRadius = buyuk ? '0' : '';
+  document.getElementById('irsBoyutBtn').textContent = buyuk ? '🗗 Küçült' : '⛶ Büyüt';
+}
 function irsGrupSorCiz() {
   const box = document.getElementById('irsGrupBtns'); if (!box) return;
   const pages = irsGrupSayfalari();
@@ -10567,7 +10578,7 @@ async function renderIrsInbox() {
     grupNotu(id);
   };
   const aracGrubu = id => {
-    const v = vehByName(q('irsProcVeh', id).value); if (!v) return;
+    const ad = q('irsProcVeh', id).value, v = vehByName(ad) || irsFindVehicle(ad); if (!v) return;
     const sel = q('irsProcGrp', id), g = irsVehGrup(v);
     if (sel.value === g) return;
     sel.value = g;
