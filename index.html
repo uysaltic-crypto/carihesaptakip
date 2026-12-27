@@ -10448,14 +10448,14 @@ async function renderIrsInbox() {
     : `<img class="irsThumb" data-id="${r.id}" src="${irsUrl(r)}" alt="" style="width:84px; height:84px; flex:none; object-fit:cover; border-radius:8px; border:1px solid #D7DCE5; cursor:pointer;" />`;
   const bigThumb = r => irsIsPdf(r)
     ? `<div class="irsThumb" data-id="${r.id}" style="flex:0 0 120px; height:120px; border-radius:8px; background:#F7F9FC; border:1px solid #D7DCE5; display:flex; align-items:center; justify-content:center; font-size:40px; cursor:pointer;">📄</div>`
-    : `<div style="flex:0 0 46%; min-width:280px; position:sticky; top:0; align-self:flex-start;"><img class="irsThumb" data-id="${r.id}" src="${irsUrl(r)}" alt="" title="Tıklayınca tam ekran açılır" style="width:100%; max-height:78vh; object-fit:contain; background:#F1F3F7; border-radius:8px; border:1px solid #D7DCE5; cursor:zoom-in;" /></div>`;
+    : `<div style="flex:1 0 calc(65% - 14px); min-width:280px; align-self:flex-start;"><img class="irsThumb" data-id="${r.id}" src="${irsUrl(r)}" alt="" title="Tıklayınca tam ekran açılır" style="display:block; width:100%; height:auto; background:#F1F3F7; border-radius:8px; border:1px solid #D7DCE5; cursor:zoom-in;" /></div>`;
   let html = '';
   if (!all.length) html = '<div class="empty">Henüz paylaşımdan gelen irsaliye yok.</div>';
   if (pending.length) {
     html += `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin:6px 0;"><p style="font-weight:600; margin:0;">Numara bekleyenler (${pending.length})</p><span style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" id="irsAiFillAll" title="Tüm bekleyen fotoğrafları okuyup formu doldurur; sefer/cari işlemez">🤖 Hepsini oku (forma doldur)</button><button type="button" id="irsFuelGo" title="İşaretli fotoğrafları mazot fişi / km sayacı olarak oku">⛽ İşaretlileri mazot fişi olarak oku</button></span></div>` + pending.map(r => `
       <div style="display:flex; gap:14px; padding:14px 0; border-bottom:2px solid #E7EAF0; align-items:flex-start; flex-wrap:wrap;">
         ${bigThumb(r)}
-        <div style="flex:1; min-width:300px;">
+        <div style="flex:1 1 35%; min-width:260px;">
           <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
           ${r.aiErr ? `<div style="font-size:12px; color:#B42318; margin-top:4px;">⚠ Yapay zeka okuyamadı: ${escapeHtml(r.aiErr)}</div>` : ''}
           ${r.aiNo ? `<div style="font-size:12px; color:#A3660F; margin-top:4px;">🤖 Yapay zeka <b>${escapeHtml(r.aiNo)}</b> okudu ama emin değil, görselden kontrol edip kaydedin.</div>` : ''}
