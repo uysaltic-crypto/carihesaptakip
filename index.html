@@ -14045,5 +14045,83 @@ document.getElementById('remList').addEventListener('click', e => {
   try { renderFiyatKontrol(); } catch (e) { console.error(e); }
 })();
 </script>
+<script>
+// ---- EK: Sefer Tanımları > Fiyat kontrolü penceresinde toplu düzeltme ----
+(function () {
+  const liste = document.getElementById('priceControlList');
+  const cubuk = document.createElement('div');
+  cubuk.style.cssText = 'display:none; gap:8px; flex-wrap:wrap; align-items:center; margin:0 0 8px;';
+  cubuk.innerHTML = '<button type="button" id="pcTopluBtn" class="primary-btn"></button><button type="button" id="pcDogruBtn" style="display:none;"></button>';
+  liste.before(cubuk);
+  const toplu = cubuk.querySelector('#pcTopluBtn'), dogru = cubuk.querySelector('#pcDogruBtn');
+
+  const secili = () => Array.from(liste.querySelectorAll('.pcSec:checked'))
+    .map(c => data.trips.find(t => t.id === c.dataset.id)).filter(Boolean);
+  // Yazılan tutar başka bir araç grubunun fiyatıyla birebir aynıysa o grubu verir
+  const baskaGrup = t => {
+    const bekl = computeExpectedTripDef(t); if (!bekl) return null;
+    const d = data.tripDefs.find(x => x.name === t.desc && (x.category || 'tir') !== (bekl.category || 'tir') &&
+      Math.abs(Number(x.price || 0) - Number(t.price || 0)) <= 0.009);
+    return d ? (d.category || 'tir') : null;
+  };
+  const satir = t => fmtDate(t.date) + ' · ' + t.desc;
+  const kisalt = l => l.slice(0, 12).join('\n') + (l.length > 12 ? '\n… ve ' + (l.length - 12) + ' sefer daha' : '');
+
+  const sayac = () => {
+    const s = secili();
+    toplu.textContent = 'Seçilenleri tanıma göre düzelt (' + s.length + ')';
+    toplu.disabled = !s.length;
+    const n = s.filter(baskaGrup).length;
+    dogru.style.display = n ? '' : 'none';
+    dogru.textContent = 'Yazılan fiyat doğru, değiştirme (' + n + ')';
+  };
+  const yenile = () => { renderPriceControl(); renderTrips(); renderList(); };
+
+  toplu.addEventListener('click', () => {
+    const is = secili().map(t => ({ t, yeni: Number(computeExpectedTripDef(t).price || 0), eski: Number(t.price || 0) }));
+    if (!is.length) return;
+    const fark = is.reduce((a, x) => a + x.yeni - x.eski, 0);
+    if (!confirm(is.length + ' seferin fiyatı ve şoför carisi güncellensin mi?\nToplam fark: ' + (fark > 0 ? '+' : '') + fmt(fark) + '\n\n' +
+      kisalt(is.map(x => satir(x.t) + ': ' + fmt(x.eski) + ' → ' + fmt(x.yeni))))) return;
+    is.forEach(x => { x.t.price = x.yeni; upsertTripTx(x.t); });
+    save();
+    yenile();
+  });
+  dogru.addEventListener('click', () => {
+    const is = secili().map(t => ({ t, g: baskaGrup(t) })).filter(x => x.g);
+    if (!is.length) return;
+    if (!confirm(is.length + ' seferin tutarı değişmeyecek, grubu fiyatın ait olduğu grup olarak kaydedilecek. Onaylıyor musunuz?\n\n' +
+      kisalt(is.map(x => satir(x.t) + ': ' + fmt(x.t.price || 0) + ' (' + catLabelOf(x.g) + ')')))) return;
+    is.forEach(x => { x.t.irsGrup = x.g; });
+    save();
+    yenile();
+  });
+
+  const hazirla = () => {
+    const dugmeler = liste.querySelectorAll('.fixPriceBtn');
+    cubuk.style.display = dugmeler.length ? 'flex' : 'none';
+    if (!dugmeler.length || liste.querySelector('.pcSec')) return;
+    const basSatir = liste.querySelector('thead tr');
+    basSatir.insertAdjacentHTML('afterbegin', '<th><input type="checkbox" id="pcHepsi" checked title="Tümünü seç" /></th>');
+    liste.querySelectorAll('tbody tr').forEach(tr => {
+      const b = tr.querySelector('.fixPriceBtn');
+      const td = document.createElement('td');
+      if (b) {
+        const c = document.createElement('input');
+        c.type = 'checkbox'; c.className = 'pcSec'; c.checked = true; c.dataset.id = b.dataset.id;
+        c.addEventListener('change', sayac);
+        td.appendChild(c);
+      }
+      tr.prepend(td);
+    });
+    basSatir.querySelector('#pcHepsi').addEventListener('change', e => {
+      liste.querySelectorAll('.pcSec').forEach(c => { c.checked = e.target.checked; });
+      sayac();
+    });
+    sayac();
+  };
+  new MutationObserver(hazirla).observe(liste, { childList: true });
+})();
+</script>
 </body>
 </html>
