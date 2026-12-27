@@ -790,6 +790,7 @@
     <div class="toolbar">
       <input id="fkSearch" placeholder="Şoför, araç, irsaliye no veya sefer adıyla ara..." style="flex:1;" />
       <button class="btn" id="fkBulkFixBtn" type="button">Tanımsız seferleri toplu düzelt</button>
+      <button class="btn" type="button" onclick="irsPlakaBirlestir()">Yanlış plakaları düzelt</button>
       <label style="display:flex; align-items:center; gap:8px; font-size:14px; white-space:nowrap; padding:0 4px;">
         <input type="checkbox" id="fkOnlyMismatch" />
         Sadece uyumsuzları göster
@@ -5726,7 +5727,7 @@ function renderPriceControl() {
     const expected = tanim ? tanim.price : null;
     const actual = Number(t.price || 0);
     const diff = (expected !== null) ? (actual - expected) : null;
-    const mismatch = (expected === null) || Math.abs(diff) > 0.009;
+    const mismatch = !fiyatOnayliMi(t) && ((expected === null) || Math.abs(diff) > 0.009);
     return { trip: t, driver, veh, tanim, expected, actual, diff, mismatch };
   }).filter(r => r.mismatch)
     .sort((a,b) => b.trip.date.localeCompare(a.trip.date));
@@ -5770,12 +5771,24 @@ function renderPriceControl() {
             <td>${fmt(r.actual)}</td>
             <td>${r.expected !== null ? fmt(r.expected) : (r.veh ? 'Bu kategoride tanım yok' : '—')}</td>
             <td style="font-weight:700; color:${r.diff === null ? '#8B99AD' : (r.diff > 0 ? '#C43D33' : (r.diff < 0 ? '#1D8A5B' : '#17212F'))};">${r.diff !== null ? (r.diff > 0 ? '+' : '') + fmt(r.diff) : '—'}</td>
-            <td>${r.expected !== null ? `<button class="fixPriceBtn" data-id="${r.trip.id}" style="font-size:12px; padding:4px 8px;">Tanıma göre düzelt</button>` : ''}</td>
+            <td>${r.expected !== null ? `<button class="fixPriceBtn" data-id="${r.trip.id}" style="font-size:12px; padding:4px 8px;">Tanıma göre düzelt</button>` : ''} <button class="keepPriceBtn" data-id="${r.trip.id}" style="font-size:12px; padding:4px 8px;">Fiyata göre düzelt</button></td>
           </tr>
         `).join('')}
       </tbody>
     </table>
   `;
+  // Yazılan fiyatı doğru kabul eder: tutar değişmez, sefer uyumsuz listesinden çıkar
+  list.querySelectorAll('.keepPriceBtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const trip = data.trips.find(t => t.id === btn.dataset.id);
+      if (!trip) return;
+      trip.fiyatOnay = Number(trip.price || 0);
+      upsertTripTx(trip);
+      save();
+      renderPriceControl();
+      renderFiyatKontrol();
+    });
+  });
   list.querySelectorAll('.fixPriceBtn').forEach(btn => {
     btn.addEventListener('click', () => {
       const trip = data.trips.find(t => t.id === btn.dataset.id);
@@ -7420,6 +7433,8 @@ function fkNormName(v) {
 
 // Tek bir seferi değerlendirir: sefer tanımının GÜNCEL fiyatı, seferin kendisine
 // o an yazılmış olan fiyat ve şoför carisine gerçekten işlenmiş tutar karşılaştırılır.
+// "Fiyata göre düzelt" ile onaylanmış fiyat (sonradan fiyat değişirse onay geçersiz olur)
+function fiyatOnayliMi(t) { return typeof t.fiyatOnay === 'number' && Math.abs(t.fiyatOnay - Number(t.price || 0)) < 0.001; }
 function fkEvaluateTrip(trip) {
   const category = tripCategoryOf(trip);
   const driver = data.drivers.find(d => d.id === trip.driverId);
@@ -7437,10 +7452,10 @@ function fkEvaluateTrip(trip) {
   }
   let status = 'ok';
   let statusLabel = 'Uyumlu';
-  if (!tripDef) {
+  if (!tripDef && !fiyatOnayliMi(trip)) {
     status = 'nodef';
     statusLabel = 'Tanım bulunamadı';
-  } else if (definedPrice !== null && tripPrice !== null && Math.abs(definedPrice - tripPrice) > 0.001) {
+  } else if (!fiyatOnayliMi(trip) && definedPrice !== null && tripPrice !== null && Math.abs(definedPrice - tripPrice) > 0.001) {
     status = 'defmismatch';
     statusLabel = 'Tanımdan farklı yazılmış';
   } else if (driver && driver.accountId && (cariAmount === null || Math.abs((cariAmount || 0) - (tripPrice || 0)) > 0.001)) {
@@ -10112,14 +10127,34 @@ function irsPlakaYakin(a, b) {
   const f = []; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) f.push(i);
   return f.length === 1 || (f.length === 2 && f[1] === f[0] + 1 && a[f[0]] === b[f[1]] && a[f[1]] === b[f[0]]);
 }
+// Belgesiz (ruhsat/muayene/sigorta girilmemiş) "Tır" kaydı, belgeli ve gruplu tek bir araca çok benziyorsa yanlış yazılmış plakadır
+function irsBelgeliMi(v) { return Object.keys(v).some(k => /muayene|ruhsat|trafik|kasko/i.test(k) && v[k]); }
+function irsAsilArac(v) {
+  if ((v.category && v.category !== 'tir') || irsBelgeliMi(v)) return null;
+  const n = irsPlateNorm(v.name);
+  const y = data.vehicles.filter(x => x !== v && x.category && x.category !== 'tir' && irsBelgeliMi(x) && irsPlakaYakin(irsPlateNorm(x.name), n));
+  return y.length === 1 ? y[0] : null;
+}
 function irsFindVehicle(plaka) {
   const p = irsPlateNorm(plaka); if (!p) return null;
   const tam = data.vehicles.find(v => irsPlateNorm(v.name) === p) || null;
-  const grupluMu = v => v.category && v.category !== 'tir';
-  if (tam && (grupluMu(tam) || data.trips.some(t => t.vehicleId === tam.id))) return tam;
+  if (tam) return irsAsilArac(tam) || tam;
   // Birden fazla benzer araç varsa tahmin edilmez (şoförün kayıtlı aracına bakılır)
-  const yakin = data.vehicles.filter(v => v !== tam && irsPlakaYakin(irsPlateNorm(v.name), p) && (!tam || grupluMu(v)));
-  return yakin.length === 1 ? yakin[0] : tam;
+  const yakin = data.vehicles.filter(v => irsPlakaYakin(irsPlateNorm(v.name), p));
+  return yakin.length === 1 ? yakin[0] : null;
+}
+function irsPlakaBirlestir() {
+  const list = data.vehicles.map(v => ({ eski: v, asil: irsAsilArac(v) })).filter(x => x.asil);
+  if (!list.length) { alert('Düzeltilecek yanlış plaka bulunamadı.'); return; }
+  const satir = list.map(x => x.eski.name + ' → ' + x.asil.name + ' (' + data.trips.filter(t => t.vehicleId === x.eski.id).length + ' sefer)').join(', ');
+  showConfirm(satir + '. Sefer ve yakıt kayıtları doğru plakaya taşınacak, yanlış plaka silinecek. Onaylıyor musunuz?', () => {
+    list.forEach(x => {
+      const tasi = o => { if (!o || typeof o !== 'object') return; if (o.vehicleId === x.eski.id) o.vehicleId = x.asil.id; Object.values(o).forEach(tasi); };
+      tasi(data);
+      data.vehicles = data.vehicles.filter(v => v !== x.eski);
+    });
+    save(); renderFiyatKontrol(); renderVehicles();
+  });
 }
 function irsFindDriver(ad, veh) {
   const n = irsNormTr(ad);
