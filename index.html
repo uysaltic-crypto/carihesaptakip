@@ -10109,6 +10109,20 @@ function irsBoyutDegistir() {
   box.style.borderRadius = buyuk ? '0' : '';
   document.getElementById('irsBoyutBtn').textContent = buyuk ? '🗗 Küçült' : '⛶ Büyüt';
 }
+// İşlenmiş irsaliyeyi yeniden düzenleme: {id, tripId, trip2Id}. Kaydedilene kadar hiçbir kayıt değişmez.
+let irsDuzen = null;
+function irsSeferGuncelle(o, o2) {
+  const t = data.trips.find(x => x.id === irsDuzen.tripId);
+  let t2 = data.trips.find(x => x.id === irsDuzen.trip2Id);
+  const yaz = (tr, v) => { Object.assign(tr, { irsaliyeNo: v.no, driverId: v.driver.id, vehicleId: v.veh.id, date: v.date, desc: v.td.name, price: v.price, pageId: irsSeciliGrup || null }); upsertTripTx(tr); };
+  yaz(t, o);
+  if (o2 && t2) yaz(t2, o2);
+  else if (o2) irsIsleCore(o2);
+  else if (t2) {   // 2. şoför kaldırıldı: seferi ve cari hareketi silinir
+    Object.keys(data.transactions).forEach(a => { data.transactions[a] = (data.transactions[a] || []).filter(x => x.id !== t2.linkedTxId && x.id !== t2.firmTxId); });
+    data.trips = data.trips.filter(x => x !== t2);
+  }
+}
 function irsGrupSorCiz() {
   const box = document.getElementById('irsGrupBtns'); if (!box) return;
   const pages = irsGrupSayfalari();
@@ -10125,6 +10139,7 @@ async function openIrsInbox() {
   const ov = ensureIrsInboxModal();
   ov.style.display = 'flex';
   irsSeciliGrup = undefined;
+  irsDuzen = null;
   irsGrupSorCiz();
   await renderIrsInbox();
 }
@@ -10445,7 +10460,8 @@ window.enterNextField = function (e, selector, root) {
 async function renderIrsInbox() {
   irsFreeUrls();
   const all = (await irsReloadIdx()).sort((a, b) => b.sharedAt - a.sharedAt);
-  const pending = all.filter(r => !r.irsNo && !r.processed), done = all.filter(r => r.irsNo), proc = all.filter(r => !r.irsNo && r.processed);
+  const duzenMi = r => irsDuzen && r.id === irsDuzen.id;
+  const pending = all.filter(r => duzenMi(r) || (!r.irsNo && !r.processed)), done = all.filter(r => !duzenMi(r) && r.irsNo), proc = all.filter(r => !duzenMi(r) && !r.irsNo && r.processed);
   const msgEl = document.getElementById('irsInboxMsg');
   msgEl.style.display = irsInboxMsg ? 'block' : 'none';
   msgEl.textContent = irsInboxMsg;
@@ -10506,6 +10522,7 @@ async function renderIrsInbox() {
           <div style="font-size:12px; color:#5B6B82; word-break:break-all;">${escapeHtml(r.name)} · ${when(r.sharedAt)}</div>
           <div style="display:flex; gap:6px; margin-top:6px;">
             ${r.processed ? '<span style="font-size:12px; color:#1D8A5B; align-self:center;">✔ İşlendi</span>' : ''}
+            ${n ? `<button type="button" class="irsEditBtn" data-id="${r.id}">✏️ Düzenle / tekrar işle</button>` : ''}
             <button type="button" class="irsReopenBtn" data-id="${r.id}">Numarayı değiştir</button>
             <button type="button" class="irsMarkBtn" data-id="${r.id}" data-t="${r.processed ? '' : 'irsaliye'}">${r.processed ? 'İşlendi işaretini kaldır' : '✔ İşlendi'}</button>
             <button type="button" class="irsDelBtn" data-id="${r.id}" style="color:#C43D33;">Sil</button>
@@ -10634,17 +10651,26 @@ async function renderIrsInbox() {
     if (!td) missing.push('sefer tanımı');
     if (missing.length) { alert('Eksik veya listede olmayan alan: ' + missing.join(', ')); return; }
     const conflict = findIrsConflict(no, null, veh.id);
-    if (conflict) {
+    if (conflict && !(irsDuzen && irsDuzen.id === id && (conflict.id === irsDuzen.tripId || conflict.id === irsDuzen.trip2Id))) {
       const bilgi = 'Bu irsaliye no (' + no + ') zaten kullanılmış:\n' + fmtDate(conflict.date) + ' — ' + driverVehicleLabelPlain(conflict);
       if (!irsMevcutKayit(no).gorselVar) {
         if (confirm(bilgi + '\n\nBu kaydın görseli yok. Yeni sefer oluşturmadan görsel bu kayda eklensin mi?')) await bagla(r, no);
       } else alert(bilgi + '\n\nSefer oluşturulmadı.');
       return;
     }
-    if (!confirmIrsOtherVehicle(no, null, veh.id, driver.id, date)) { noInp.focus(); return; }
+    if (!(irsDuzen && irsDuzen.id === id) && !confirmIrsOtherVehicle(no, null, veh.id, driver.id, date)) { noInp.focus(); return; }
     if (irsNoOutsideBooklets(no) && !confirm(IRS_NO_BOOKLET_MSG(no) + '\n\nYine de sefer olarak işlensin mi?')) return;
     const price = priceVal === '' ? null : parseFloat(priceVal);
     const o = { no, date, driver, veh, td, price };
+    if (irsDuzen && irsDuzen.id === id) {
+      if (!data.trips.some(x => x.id === irsDuzen.tripId)) { alert('Sefer bulunamadı, pencereyi kapatıp yeniden açın.'); return; }
+      irsSeferGuncelle(o, driver2 ? { no: no + '-2', date, driver: driver2, veh, td, price } : null);
+      irsDuzen = null;
+      r.irsNo = no; await irsInboxPut(r); save(); renderTrips(); renderList();
+      irsInboxMsg = '✔ İrsaliye ' + no + ' güncellendi' + (driver2 ? ' (2 şoför).' : '.');
+      await renderIrsInbox();
+      return;
+    }
     const res = irsIsleCore(o);
     const o2 = driver2 ? { no: no + '-2', date, driver: driver2, veh, td, price } : null;
     const res2 = o2 ? irsIsleCore(o2) : null;
@@ -10655,6 +10681,42 @@ async function renderIrsInbox() {
     irsInboxMsg = irsIsleMesaj(o, res) + (o2 ? ' ' + irsIsleMesaj(o2, res2) : '');
     await renderIrsInbox();
   }));
+
+  body.querySelectorAll('.irsEditBtn').forEach(b => b.addEventListener('click', async () => {
+    const r = byId(b.dataset.id); if (!r) return;
+    const no = String(r.irsNo).trim(), liste = irsTripsFor(no);
+    const t = liste[0]; if (!t) return;
+    const t2 = data.trips.find(x => x.id !== t.id && String(x.irsaliyeNo || '').trim() === no + '-2' && x.vehicleId === t.vehicleId);
+    irsDuzen = { id: r.id, tripId: t.id, trip2Id: t2 ? t2.id : null };
+    irsSeciliGrup = t.pageId || null;
+    irsGrupSorCiz();
+    irsInboxMsg = 'İrsaliye ' + no + ' düzenleniyor. Değişikliği yapıp Güncelle deyin.';
+    await renderIrsInbox();
+  }));
+  if (irsDuzen && q('irsNoInput', irsDuzen.id)) {
+    const id = irsDuzen.id, t = data.trips.find(x => x.id === irsDuzen.tripId), t2 = data.trips.find(x => x.id === irsDuzen.trip2Id);
+    if (t) {
+      const sofor = x => (data.drivers.find(d => d.id === (x && x.driverId)) || {}).name || '';
+      const veh = data.vehicles.find(v => v.id === t.vehicleId);
+      const def = data.tripDefs.find(d => d.name === t.desc && (d.category || 'tir') === irsVehGrup(veh)) || data.tripDefs.find(d => d.name === t.desc);
+      q('irsNoInput', id).value = t.irsaliyeNo || '';
+      q('irsProcDate', id).value = t.date || '';
+      q('irsProcDrv', id).value = sofor(t);
+      q('irsProcDrv2', id).value = sofor(t2);
+      q('irsProcVeh', id).value = veh ? veh.name : '';
+      if (def) q('irsProcGrp', id).value = def.category || 'tir';
+      grupDegisti(id);
+      q('irsProcDef', id).value = t.desc || '';
+      q('irsProcPrice', id).value = t.price === null || t.price === undefined ? '' : t.price;
+      const btn = q('irsProcBtn', id) || q('irsProcGo', id);
+      const vazgec = document.createElement('button');
+      vazgec.type = 'button'; vazgec.textContent = 'Vazgeç';
+      vazgec.addEventListener('click', async () => { irsDuzen = null; irsInboxMsg = ''; await renderIrsInbox(); });
+      q('irsProcDrv2', id).parentElement.appendChild(vazgec);
+      if (btn) btn.textContent = '💾 Güncelle';
+      q('irsNoInput', id).scrollIntoView({ block: 'center' });
+    }
+  }
 
   body.onkeydown = body.onkeyup = e => window.enterNextField(e, 'input.irsNoInput, input.irsProcDate, input.irsProcDrv, input.irsProcVeh, input.irsProcDef, input.irsProcPrice', body);
   body.querySelectorAll('.irsReopenBtn').forEach(b => b.addEventListener('click', async () => {
