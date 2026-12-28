@@ -13742,53 +13742,35 @@ document.getElementById('remList').addEventListener('click', e => {
       s.kayit.sort(function (a, b) { return a.tarih < b.tarih ? -1 : a.tarih > b.tarih ? 1 : 0; });
       data.vehicles = data.vehicles || []; data.fuelLogs = data.fuelLogs || [];
       var byPlate = {}; data.vehicles.forEach(function (v) { byPlate[np(v.name)] = v; });
-      var kullanilan = new Set(), newV = [], newL = [], base = [], damga = Date.now().toString(36), guncel = 0, eklenen = 0;
-      var yillarYeni = {}; s.kayit.forEach(function (r) { yillarYeni[r.tarih.slice(0, 4)] = 1; });
-      function excelden(l) { return String(l.id).indexOf('fl_xl_') === 0; }
+      var kullanilan = new Set(), newV = [], newL = [], base = [], damga = Date.now().toString(36), dup = 0;
       s.kayit.forEach(function (r, n) {
         var p = np(r.plaka), v = byPlate[p];
         if (!v) { v = byPlate[p] = { id: 'veh_xl_' + p, name: r.plaka, category: 'tir', baseKm: null }; newV.push(v); }
         if (!v.baseKm && r.anaKm > 0 && !base.some(function (b) { return b.v === v; })) base.push({ v: v, km: r.anaKm });
         function bos(l) { return !kullanilan.has(l) && l.vehicleId === v.id; }
-        function litreAyni(l) { return Math.abs((l.liters || 0) - r.litre) < 0.5; }
-        var eski = data.fuelLogs.find(function (l) { return bos(l) && l.date === r.tarih && litreAyni(l); }) ||
-          data.fuelLogs.find(function (l) { return bos(l) && l.date === r.tarih; }) ||
-          (r.km > 0 ? data.fuelLogs.find(function (l) { return bos(l) && l.km === r.km && litreAyni(l); }) : null);
-        var yeni = { id: eski ? eski.id : 'fl_xl_' + damga + '_' + n, vehicleId: v.id, date: r.tarih, amount: r.tl, liters: r.litre || null, km: r.km || null, partial: eski ? !!eski.partial : false, note: 'Excel' };
-        if (eski && eski.haric) yeni.haric = true;
-        if (eski) {
-          kullanilan.add(eski);
-          if (eski.date !== yeni.date || eski.amount !== yeni.amount || (eski.liters || null) !== yeni.liters || (eski.km || null) !== yeni.km) guncel++;
-        } else eklenen++;
-        newL.push(yeni);
+        /* Aynı araç+gün (ya da aynı km+litre) zaten varsa kayda dokunulmaz */
+        var eski = data.fuelLogs.find(function (l) { return bos(l) && l.date === r.tarih; }) ||
+          (r.km > 0 ? data.fuelLogs.find(function (l) { return bos(l) && l.km === r.km && Math.abs((l.liters || 0) - r.litre) < 0.5; }) : null);
+        if (eski) { kullanilan.add(eski); dup++; return; }
+        newL.push({ id: 'fl_xl_' + damga + '_' + n, vehicleId: v.id, date: r.tarih, amount: r.tl, liters: r.litre || null, km: r.km || null, partial: false, note: 'Excel' });
       });
-      /* Yeni dosya esas: aynı araç+gündeki diğer kayıtlar ile dosyada artık olmayan eski Excel kayıtları silinir */
-      var gunler = {}; newL.forEach(function (l) { gunler[l.vehicleId + '|' + l.date] = 1; });
-      var tlsiz = {}; s.tlsiz.forEach(function (x) { var i = x.lastIndexOf(' '); tlsiz[np(x.slice(0, i)) + '|' + x.slice(i + 1).split('.').reverse().join('-')] = 1; });
-      var plakaAdi = {}; data.vehicles.forEach(function (v) { plakaAdi[v.id] = np(v.name); });
-      var silinecek = new Set(data.fuelLogs.filter(function (l) {
-        if (kullanilan.has(l)) return false;
-        if (gunler[l.vehicleId + '|' + l.date]) return true;
-        /* plakası okunamayan blok varsa ya da TL boşsa eski kayıt korunur */
-        return excelden(l) && !s.plakasiz && !tlsiz[plakaAdi[l.vehicleId] + '|' + l.date] && !!yillarYeni[String(l.date).slice(0, 4)];
-      }));
       var ozet = s.sayfalar.join(', ') + ' sayfasından ' + s.kayit.length + ' kayıt okundu.\n' +
-        eklenen + ' yeni, ' + guncel + ' güncellenecek, ' + silinecek.size + ' eski kayıt silinecek, ' + newV.length + ' yeni araç.';
+        newL.length + ' yeni yakıt kaydı, ' + newV.length + ' yeni araç, ' + dup + ' kayıt zaten var (dokunulmayacak).';
       if (s.tlsiz.length) ozet += '\nTL tutarı boş olduğu için alınmayan: ' + s.tlsiz.length + ' (' + s.tlsiz.slice(0, 5).join(', ') + (s.tlsiz.length > 5 ? ', …' : '') + ')';
-      if (s.plakasiz) ozet += '\nDİKKAT: Plakası okunamayan blok: ' + s.plakasiz + '. Bu yüzden dosyada bulunamayan eski Excel kayıtları silinmeyecek.';
+      if (s.plakasiz) ozet += '\nPlakası okunamayan blok: ' + s.plakasiz;
+      if (!newL.length) { alert(ozet); return; }
       var toplam = newL.reduce(function (a, l) { return a + l.amount; }, 0);
       var tr = function (d) { return d.split('-').reverse().join('.'); };
       ozet += '\nTarih: ' + tr(newL[0].date) + ' – ' + tr(newL[newL.length - 1].date) +
         '\nToplam: ' + toplam.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
       if (newV.length) ozet += '\nYeni araçlar: ' + newV.map(function (v) { return v.name; }).join(', ');
-      if (!confirm(ozet + '\n\nYeni dosya kabul edilsin mi?')) return;
-      data.fuelLogs = data.fuelLogs.filter(function (l) { return !silinecek.has(l) && !kullanilan.has(l); });
+      if (!confirm(ozet + '\n\nAktarılsın mı?')) return;
       Array.prototype.push.apply(data.vehicles, newV);
       Array.prototype.push.apply(data.fuelLogs, newL);
       base.forEach(function (b) { b.v.baseKm = b.km; });
       save();
       ['renderTxTypeList','renderPayMethodList','updateTabStyles','renderList','renderReminders','updateRemBadge','renderVehicles','updateAlertBanner','renderIrsaliyeler','renderIrsaliyeKontrol','renderTripDefs','renderTrips','renderDrivers','renderFuelLogs','renderFuelReport','renderPerKmCompare','renderMaintenance','renderTyres','renderFiyatKontrol','renderVergiTakibi','renderKasaSummary','renderKasa','renderCheques','updateHareketKontrolBadge','updateIrsKontrolBadge','updateEmptyDataBanner','refreshDetail'].forEach(function (fn) { try { if (typeof window[fn] === 'function') window[fn](); } catch (e) {} });
-      alert('Aktarıldı: ' + newL.length + ' yakıt kaydı, ' + silinecek.size + ' eski kayıt silindi.');
+      alert('Aktarıldı: ' + newL.length + ' yakıt kaydı.');
     } catch (e) { alert('Aktarılamadı: ' + e.message); }
     finally { inp.value = ''; }
   };
