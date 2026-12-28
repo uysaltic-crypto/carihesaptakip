@@ -3668,7 +3668,7 @@ function computeFuelComparisonRows(selectedIds, dateFrom, dateTo) {
       const inRange = (!dateFrom || entry.date >= dateFrom) && (!dateTo || entry.date <= dateTo);
       if (!inRange) continue;
       const segKm = entry.km - fullSeries[i-1].km;
-      if (segKm > 0 && entry.liters) {
+      if (segKm > 0 && entry.liters && !entry.haric) {
         const val = Number((entry.liters / segKm).toFixed(3));
         perEntryValues.push(val);
         const month = (entry.date || '').slice(0, 7);
@@ -6580,7 +6580,7 @@ function computeVehicleConsumption(vehicleId) {
   const perKmValues = [];
   for (let i = 1; i < series.length; i++) {
     const segKm = series[i].km - series[i-1].km;
-    if (segKm > 0 && series[i].liters) {
+    if (segKm > 0 && series[i].liters && !series[i].haric) {
       perKmValues.push(series[i].liters / segKm);
     }
   }
@@ -6766,7 +6766,7 @@ function renderFuelLogs() {
       const idx = vehLogsSorted.findIndex(x => x.id === l.id);
       if (idx > 0) {
         gidilenKm = l.km - vehLogsSorted[idx-1].km;
-        if (gidilenKm > 0 && l.liters) perKmRow = l.liters / gidilenKm;
+        if (gidilenKm > 0 && l.liters && !l.haric) perKmRow = l.liters / gidilenKm;
       }
     }
     return { l, v, gidilenKm, perKmRow };
@@ -6793,7 +6793,7 @@ function renderFuelLogs() {
       <div class="fuel-card-body">
         <div class="fuel-card-top">
           <span class="rem-desc" style="font-weight:600;">${v ? escapeHtml(v.name) : 'Silinmiş araç'}</span>
-          <span class="rem-date">${fmtDate(l.date)}</span>
+          <span class="rem-date">${l.haric ? '<b style="color:#B45309;">Dikkate alınmıyor</b> · ' : ''}${fmtDate(l.date)}</span>
         </div>
         <div class="fuel-metrics">
           <div><span class="fm-lbl">Litre</span><span class="fm-val">${l.liters||0} lt</span></div>
@@ -6802,6 +6802,7 @@ function renderFuelLogs() {
         </div>
       </div>
       <div class="rem-actions">
+        <button class="haricFuelLogBtn" data-id="${l.id}">${l.haric ? 'Dikkate al' : 'Dikkate alma'}</button>
         <button class="editFuelLogBtn" data-id="${l.id}">Düzenle</button>
         <button class="delFuelLogBtn" data-id="${l.id}">Sil</button>
       </div>
@@ -6827,6 +6828,17 @@ document.getElementById('fuelLogList').addEventListener('click', (e) => {
       renderFuelLogs();
       renderVehicles();
     });
+    return;
+  }
+  const haricBtn = e.target.closest('.haricFuelLogBtn');
+  if (haricBtn) {
+    const l = data.fuelLogs.find(x => x.id === haricBtn.dataset.id);
+    l.haric = !l.haric;
+    save();
+    renderFuelLogs();
+    renderFuelReport();
+    renderPerKmCompare();
+    renderVehicles();
     return;
   }
   const editBtn = e.target.closest('.editFuelLogBtn');
@@ -13743,6 +13755,7 @@ document.getElementById('remList').addEventListener('click', e => {
           data.fuelLogs.find(function (l) { return bos(l) && l.date === r.tarih; }) ||
           (r.km > 0 ? data.fuelLogs.find(function (l) { return bos(l) && l.km === r.km && litreAyni(l); }) : null);
         var yeni = { id: eski ? eski.id : 'fl_xl_' + damga + '_' + n, vehicleId: v.id, date: r.tarih, amount: r.tl, liters: r.litre || null, km: r.km || null, partial: eski ? !!eski.partial : false, note: 'Excel' };
+        if (eski && eski.haric) yeni.haric = true;
         if (eski) {
           kullanilan.add(eski);
           if (eski.date !== yeni.date || eski.amount !== yeni.amount || (eski.liters || null) !== yeni.liters || (eski.km || null) !== yeni.km) guncel++;
