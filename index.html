@@ -1221,7 +1221,11 @@
       <input type="date" id="fuelLogEditDate" />
       <input type="number" id="fuelLogEditAmount" placeholder="Tutar (TL)" min="0" step="0.01" />
       <input type="number" id="fuelLogEditLiters" placeholder="Litre" min="0" step="0.01" />
+      <label style="font-size:12px; color:#5B6B82;">İlk km (önceki kayıttan otomatik)</label>
+      <input type="text" id="fuelLogEditIlkKm" readonly tabindex="-1" style="background:#F1F3F7;" />
+      <label style="font-size:12px; color:#5B6B82;">Son km</label>
       <input type="number" id="fuelLogEditKm" placeholder="Son km" min="0" step="1" />
+      <div id="fuelLogEditGidilen" style="font-size:12px; color:#5B6B82;"></div>
     </div>
     <div class="actions">
       <button id="fuelLogEditCancel">Vazgeç</button>
@@ -6842,8 +6846,22 @@ function openFuelLogEdit(id) {
   document.getElementById('fuelLogEditAmount').value = l.amount || '';
   document.getElementById('fuelLogEditLiters').value = l.liters || '';
   document.getElementById('fuelLogEditKm').value = l.km || '';
+  updateFuelLogIlkKm();
   document.getElementById('fuelLogModalOverlay').style.display = 'flex';
 }
+
+// İlk km: aynı aracın bir önceki km kaydı (yoksa aracın ana km'si)
+function updateFuelLogIlkKm() {
+  const vehicleId = resolveSearchableId('fuelLogEditVeh', data.vehicles);
+  const date = document.getElementById('fuelLogEditDate').value;
+  const km = parseFloat(document.getElementById('fuelLogEditKm').value) || null;
+  const onceki = vehicleId ? getVehicleKmSeries(vehicleId)
+    .filter(x => x.id !== editingFuelLogId && (km ? x.km < km : (x.isBase || x.date < date)))
+    .pop() : null;
+  document.getElementById('fuelLogEditIlkKm').value = onceki ? onceki.km.toLocaleString('tr-TR') + ' km' : '—';
+  document.getElementById('fuelLogEditGidilen').textContent = onceki && km ? 'Gidilen: ' + (km - onceki.km).toLocaleString('tr-TR') + ' km' : '';
+}
+['fuelLogEditVeh', 'fuelLogEditDate', 'fuelLogEditKm'].forEach(id => ['input', 'change'].forEach(ev => document.getElementById(id).addEventListener(ev, updateFuelLogIlkKm)));
 
 document.getElementById('fuelLogEditCancel').addEventListener('click', () => {
   document.getElementById('fuelLogModalOverlay').style.display = 'none';
