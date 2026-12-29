@@ -896,7 +896,7 @@
     <p style="font-size:13px; color:#5B6B82; margin:0 0 14px;">Bu ekran gerçek hareketlerinizi (yaptığınız ödemeler ve aldığınız tahsilatlar) tarihe göre kaydeder. <b>Kasa sekmesinde sadece nakit</b> işlenir; <b>Banka</b> ve <b>Kredi Kartı</b> hareketleri kendi sekmelerinde, ayrı bakiyelerle takip edilir. Bir hareketi isterseniz bir cariyle ilişkilendirebilirsiniz; ancak bu ekrandaki kayıtlar carinin bakiyesini <b>etkilemez</b> — cari hesaplardan bağımsız, ayrı bir kasa defteridir.</p>
     <div id="kasaTabs" style="display:flex; gap:8px; flex-wrap:wrap; margin:0 0 14px;"></div>
     <div class="summary" id="kasaSummaryCards"></div>
-    <div class="rem-form" id="kasaFormGrid" style="grid-template-columns: 118px 84px minmax(0,1fr) 108px 104px 96px 28px 84px 28px 90px 62px; gap:6px; align-items:center;">
+    <div class="rem-form" id="kasaFormGrid" style="grid-template-columns: 118px 84px minmax(0,1fr) minmax(0,2.4fr) 104px 96px 28px 84px 28px 90px 62px; gap:6px; align-items:center;">
       <input type="date" id="kasaDate" />
       <select id="kasaType">
         <option value="tahsilat">Tahsilat</option>
@@ -9622,7 +9622,7 @@ fillSearchableDatalist('kasaAccDatalist', data.accounts);
     pop.scrollTop = 0;
     position();
     const ci = opts.indexOf(inp.value);
-    if (ci >= 0) { setActive(ci, true); } else { active = -1; }
+    if (ci >= 0) { setActive(ci, true); } else if (q) { setActive(0, true); } else { active = -1; }
     position();
   }
   function choose(i) {
@@ -9633,7 +9633,53 @@ fillSearchableDatalist('kasaAccDatalist', data.accounts);
     inp.dispatchEvent(new Event('input', { bubbles: true }));
     inp.dispatchEvent(new Event('change', { bubbles: true }));
     inp.focus();
+    inp.select();
   }
+
+  // Seçim kutusuna girilince içindeki yazının tamamı seçilir
+  const isCombo = el => !!(el && el.matches && el.matches('input[data-dl], input[list]') && !el.readOnly && !el.disabled);
+  let ilkTik = null;
+  document.addEventListener('pointerdown', e => { ilkTik = isCombo(e.target) && document.activeElement !== e.target ? e.target : null; }, true);
+  document.addEventListener('focusin', e => { if (isCombo(e.target)) e.target.select(); });
+  document.addEventListener('click', e => { if (ilkTik && e.target === ilkTik) ilkTik.select(); ilkTik = null; }, true);
+
+  // Enter: en üstteki (ya da ok tuşuyla işaretlenen) sonuç seçilir, sonraki alana geçilir
+  const sade = t => norm(t).replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u').replace(/\s+/g, '');
+  const alanSecici = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=button]):not([type=submit]), select, textarea';
+  const gorunur = x => !x.disabled && !x.readOnly && x.getClientRects().length > 0;
+  function sonrakiAlan(el) {
+    let kap = el.parentElement, list = [];
+    const sinir = el.closest('.modal-box, .rem-form, form');
+    while (kap) {
+      list = Array.from(kap.querySelectorAll(alanSecici)).filter(gorunur);
+      if (list.indexOf(el) < list.length - 1 || kap === sinir || kap === document.body) break;
+      kap = kap.parentElement;
+    }
+    const nx = list[list.indexOf(el) + 1] || (kap && Array.from(kap.querySelectorAll('button.primary-btn')).filter(gorunur)[0]);
+    if (nx) { nx.focus(); if (nx.select) nx.select(); }
+  }
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.isTrusted || e.isComposing || e.shiftKey) return;
+    const el = e.target, combo = isCombo(el);
+    if (!combo && !(el && el.tagName === 'SELECT')) return;
+    e.preventDefault();
+    if (combo) {
+      let secim = null;
+      if (cur === el && opts.length) secim = opts[active >= 0 ? active : 0];
+      else if (el.value.trim() && el.dataset.dl) {
+        const all = optionValues(el);
+        if (!all.includes(el.value)) secim = all.find(v => norm(v).includes(norm(el.value.trim()))) || all.find(v => sade(v).includes(sade(el.value)));
+      }
+      close();
+      if (secim && secim !== el.value) {
+        el.value = secim;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    // Forma özel Enter sırası varsa o çalışır; odak yerinde kaldıysa sonraki alana geçilir
+    setTimeout(() => { if (document.activeElement === el && gorunur(el)) sonrakiAlan(el); }, 40);
+  }, true);
 
   pop.addEventListener('mousedown', e => e.preventDefault()); // alan odağını kaybetmesin
   pop.addEventListener('mouseover', e => {
@@ -10090,7 +10136,7 @@ function ensureIrsInboxModal() {
   ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:calc(100vh - 80px); overflow-y:auto;">
     <div id="irsSabitUst" style="position:sticky; top:-20px; z-index:5; background:var(--surface); margin-top:-20px; padding-top:20px; border-bottom:1px solid #E7EAF0; margin-bottom:8px;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.14</small></h3>
+      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.15</small></h3>
       <span style="display:flex; gap:8px;"><button type="button" id="irsBoyutBtn" onclick="irsBoyutDegistir()">⛶ Büyüt</button><button type="button" id="irsInboxClose">Kapat</button></span>
     </div>
     </div>
