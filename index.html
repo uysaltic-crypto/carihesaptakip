@@ -10137,7 +10137,7 @@ function ensureIrsInboxModal() {
   ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:calc(100vh - 80px); overflow-y:auto;">
     <div id="irsSabitUst" style="position:sticky; top:-20px; z-index:5; background:var(--surface); margin-top:-20px; padding-top:20px; border-bottom:1px solid #E7EAF0; margin-bottom:8px;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.17</small></h3>
+      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.18</small></h3>
       <span style="display:flex; gap:8px;"><button type="button" id="irsBoyutBtn" onclick="irsBoyutDegistir()">⛶ Büyüt</button><button type="button" id="irsInboxClose">Kapat</button></span>
     </div>
     </div>
@@ -10157,7 +10157,8 @@ function ensureIrsInboxModal() {
     </div>
     <div id="irsCloudStatus" style="font-size:12px; color:#5B6B82; margin:0 0 8px;"></div>
     <div id="irsInboxMsg" style="display:none; font-size:12.5px; padding:8px 10px; border-radius:8px; background:#EAF6EF; color:#1D6B4A; margin-bottom:10px;"></div>
-    <div id="irsInboxBody"></div>
+    <div style="margin-bottom:8px;"><button type="button" id="irsIsimBtn">👤 İsme göre sırala</button></div>
+      <div id="irsInboxBody"></div>
     <datalist id="irsDrvDl"></datalist><datalist id="irsVehDl"></datalist><datalist id="irsDefDl"></datalist>
   </div>
     <div id="irsAyarAlt" style="position:fixed; left:0; right:0; bottom:0; display:flex; gap:18px; flex-wrap:wrap; justify-content:center; align-items:center; padding:8px 10px; font-size:13px; background:var(--surface); border-top:1px solid #E7EAF0; box-shadow:0 -2px 10px rgba(16,23,33,0.18);">
@@ -10169,6 +10170,7 @@ function ensureIrsInboxModal() {
   document.body.appendChild(ov);
   ov.querySelector('#irsInboxClose').addEventListener('click', closeIrsInbox);
   ov.querySelector('#irsAiBtn').addEventListener('click', irsAiOkuIsle);
+  ov.querySelector('#irsIsimBtn').addEventListener('click', () => { irsIsimGorunum = !irsIsimGorunum; renderIrsInbox(); });
   ov.querySelector('#irsAiCfgBtn').addEventListener('click', () => {
     let c = null; try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
     const url = prompt('Yapay zeka okuma adresi (aiBelge fonksiyonunun URL\'si):', (c && c.url) || ''); if (!url) return;
@@ -10592,9 +10594,53 @@ window.enterNextField = function (e, selector, root) {
   };
   setTimeout(go, 0);
 };
+// "Numarası girilenler" arama kutusu: yalnızca listede gösterileni süzer, kayıtları değiştirmez
+let irsAramaMetni = '';
+function irsAramaNorm(x) { return String(x || '').toLocaleLowerCase('tr-TR').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u').replace(/\s+/g, ''); }
+function irsAramaSuz() {
+  const q = irsAramaNorm(irsAramaMetni);
+  let n = 0;
+  document.querySelectorAll('#irsInboxBody .irsDoneRow').forEach(el => {
+    const uyar = !q || el.dataset.ara.split('|').some(p => p.includes(q));
+    el.style.display = uyar ? 'flex' : 'none';
+    if (uyar) n++;
+  });
+  const yok = document.getElementById('irsAramaYok');
+  if (yok) yok.style.display = n ? 'none' : 'block';
+}
+// Resimleri şoför adına göre gruplar, her grupta gün sırasına dizer
+let irsIsimGorunum = false;
+function irsIsimCiz(all) {
+  const gruplar = {};
+  all.forEach(r => {
+    const trips = r.irsNo ? irsTripsFor(r.irsNo) : [];
+    const kayitlar = trips.map(t => ({ ad: (data.drivers.find(d => d.id === t.driverId) || {}).name, gun: t.date }));
+    if (!kayitlar.length) {
+      const d = irsFindDriver(r.aiSofor, irsFindVehicle(r.aiPlaka));
+      kayitlar.push({ ad: d ? d.name : '', gun: r.aiTarih || localDateStr(new Date(r.sharedAt)) });
+    }
+    kayitlar.forEach(k => (gruplar[k.ad || 'İsmi belli olmayanlar'] ||= []).push({ r, gun: k.gun || '' }));
+  });
+  const son = 'İsmi belli olmayanlar';
+  const adlar = Object.keys(gruplar).sort((a, b) => (a === son) - (b === son) || a.localeCompare(b, 'tr'));
+  const body = document.getElementById('irsInboxBody');
+  body.innerHTML = adlar.map(ad => {
+    const l = gruplar[ad].sort((a, b) => a.gun.localeCompare(b.gun) || a.r.sharedAt - b.r.sharedAt);
+    return `<details open style="margin-bottom:12px;"><summary style="font-weight:600; cursor:pointer;">${escapeHtml(ad)} (${l.length})</summary><div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:8px;">` +
+      l.map(x => `<div class="irsThumb" data-id="${x.r.id}" style="width:110px; cursor:pointer; text-align:center; font-size:12px;">` +
+        (irsIsPdf(x.r) ? '<div style="height:110px; font-size:40px; line-height:110px;">📄</div>' : `<img src="${irsUrl(x.r)}" alt="" style="width:110px; height:110px; object-fit:cover; border-radius:8px;" />`) +
+        `<div>${fmtDate(x.gun)}</div><div style="color:#5B6B82;">${x.r.irsNo ? 'No: ' + escapeHtml(x.r.irsNo) : 'Numarasız'}</div></div>`).join('') +
+      '</div></details>';
+  }).join('') || '<div class="empty">Henüz resim yok.</div>';
+  body.querySelectorAll('.irsThumb').forEach(el => el.addEventListener('click', () => { const r = all.find(x => x.id === el.dataset.id); if (r) showIrsFiles([r], r.irsNo ? 'İrsaliye No: ' + r.irsNo : r.name); }));
+}
+
 async function renderIrsInbox() {
   irsFreeUrls();
   const all = (await irsReloadIdx()).sort((a, b) => b.sharedAt - a.sharedAt);
+  const isimBtn = document.getElementById('irsIsimBtn');
+  isimBtn.textContent = irsIsimGorunum ? '← Normal listeye dön' : '👤 İsme göre sırala';
+  if (irsIsimGorunum && !irsDuzen) { irsIsimCiz(all); return; }
   const duzenMi = r => irsDuzen && r.id === irsDuzen.id;
   const pending = all.filter(r => duzenMi(r) || (!r.irsNo && !r.processed)), done = all.filter(r => !duzenMi(r) && r.irsNo), proc = all.filter(r => !duzenMi(r) && !r.irsNo && r.processed);
   const msgEl = document.getElementById('irsInboxMsg');
@@ -10648,9 +10694,12 @@ async function renderIrsInbox() {
       </div>`).join('');
   }
   if (done.length) {
-    html += `<p style="font-weight:600; margin:14px 0 6px;">Numarası girilenler (${done.length})</p>` + done.map(r => {
-      const n = irsTripsFor(r.irsNo).length;
-      return `<div style="display:flex; gap:10px; padding:8px 0; border-bottom:1px solid #E7EAF0; align-items:center; flex-wrap:wrap;">
+    html += `<p style="font-weight:600; margin:14px 0 6px;">Numarası girilenler (${done.length})</p>
+      <input type="search" id="irsAramaKutu" value="${escapeHtml(irsAramaMetni)}" placeholder="🔍 Ara: irsaliye no, şoför, plaka, sefer, tarih..." autocomplete="off" style="width:100%; box-sizing:border-box; margin-bottom:4px;" />
+      <div id="irsAramaYok" class="empty" style="display:none;">Aramaya uyan irsaliye yok.</div>` + done.map(r => {
+      const trips = irsTripsFor(r.irsNo), n = trips.length;
+      const ara = [r.irsNo, r.name, when(r.sharedAt)].concat(...trips.map(t => [(data.drivers.find(d => d.id === t.driverId) || {}).name, (data.vehicles.find(v => v.id === t.vehicleId) || {}).name, t.desc, fmtDate(t.date)])).map(irsAramaNorm).join('|');
+      return `<div class="irsDoneRow" data-ara="${escapeHtml(ara)}" style="display:flex; gap:10px; padding:8px 0; border-bottom:1px solid #E7EAF0; align-items:center; flex-wrap:wrap;">
         ${thumb(r)}
         <div style="flex:1; min-width:180px;">
           <div><b>İrs. No: ${escapeHtml(r.irsNo)}</b>${r.aiAuto && r.irsNo === r.aiNo ? ' <span title="Numarayı yapay zeka okudu; yanlışsa Numarayı değiştir" style="font-size:12px;">🤖</span>' : ''} <span style="font-size:12px; color:${n ? '#1D8A5B' : '#A3660F'};">${n ? '✔ ' + n + ' sefere bağlı' : '⏳ sefer bekleniyor'}</span></div>
@@ -10682,6 +10731,8 @@ async function renderIrsInbox() {
   }
   const body = document.getElementById('irsInboxBody');
   body.innerHTML = html;
+  const arama = body.querySelector('#irsAramaKutu');
+  if (arama) { arama.addEventListener('input', () => { irsAramaMetni = arama.value; irsAramaSuz(); }); irsAramaSuz(); }
   const byId = id => all.find(r => r.id === id);
   body.querySelectorAll('.irsMarkBtn').forEach(b => b.addEventListener('click', async () => {
     const r = byId(b.dataset.id); if (!r) return;
