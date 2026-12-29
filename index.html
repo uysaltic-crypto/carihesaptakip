@@ -10136,7 +10136,7 @@ function ensureIrsInboxModal() {
   ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:calc(100vh - 80px); overflow-y:auto;">
     <div id="irsSabitUst" style="position:sticky; top:-20px; z-index:5; background:var(--surface); margin-top:-20px; padding-top:20px; border-bottom:1px solid #E7EAF0; margin-bottom:8px;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.15</small></h3>
+      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.16</small></h3>
       <span style="display:flex; gap:8px;"><button type="button" id="irsBoyutBtn" onclick="irsBoyutDegistir()">⛶ Büyüt</button><button type="button" id="irsInboxClose">Kapat</button></span>
     </div>
     </div>
@@ -10346,7 +10346,7 @@ function irsDefByText(metin, veh) {
   });
   return best.length === 1 ? best[0] : null;
 }
-function irsPrefDef(r) { const veh = irsFindVehicle(r.aiPlaka) || (irsPrefVeh(r) ? data.vehicles.find(v => v.name === irsPrefVeh(r)) : null); const t = irsDefByText(r.aiUrun, veh); return t ? t.name : ''; }
+function irsPrefDef(r) { const veh = irsFindVehicle(r.aiPlaka) || (irsPrefVeh(r) ? data.vehicles.find(v => v.name === irsPrefVeh(r)) : null); const t = irsDefOner(r, veh); return t ? t.name : ''; }
 // Sefer grubu (data.categories): tanım listesi ve fiyat seçilen gruba göre gelir
 function irsGrupDefs(grup) { return data.tripDefs.filter(t => (t.category || 'tir') === grup); }
 function irsGrupOptions(grup) { return Array.from(new Set(irsGrupDefs(grup).map(t => t.name))).sort((a, b) => a.localeCompare(b, 'tr')).map(n => `<option value="${escapeHtml(n)}"></option>`).join(''); }
@@ -10364,8 +10364,27 @@ function irsVehGrup(veh) {
 function irsRowInit(r) {
   const veh = data.vehicles.find(v => v.name === irsPrefVeh(r));
   const grup = irsVehGrup(veh);
-  const t = irsDefByText(r.aiUrun, { category: grup });
+  const t = irsDefOner(r, { category: grup });
   return { grup, def: t ? t.name : '', price: t && t.price ? t.price : '' };
+}
+// Yapay zekaya okumaya yardımcı olarak gönderilen kayıt listeleri
+function irsAiListeler() {
+  const tekil = a => Array.from(new Set(a.filter(Boolean)));
+  return { soforler: tekil(data.drivers.map(d => d.name)), plakalar: tekil(data.vehicles.map(v => v.name)), seferler: tekil(data.tripDefs.map(t => t.name)) };
+}
+// Güzergah (gönderen > alıcı): elle işlerken seçtiğiniz sefer tanımı bu cihazda hatırlanır
+function irsGuzergah(b) { const a = irsNormTr(b.gonderen), z = irsNormTr(b.alici); return a && z ? a + '>' + z : ''; }
+function irsGuzergahlar() { try { return JSON.parse(localStorage.getItem('irsGuzergah')) || {}; } catch (e) { return {}; } }
+function irsGuzergahOgren(r, defAdi) {
+  if (!r.aiGuz || !defAdi) return;
+  const m = irsGuzergahlar(); m[r.aiGuz] = defAdi;
+  try { localStorage.setItem('irsGuzergah', JSON.stringify(m)); } catch (e) {}
+}
+// Forma önerilecek sefer tanımı: önce sizin önceki seçiminiz, sonra fişteki metin, sonra yapay zekanın önerisi
+function irsDefOner(r, veh) {
+  if (!r) return null;
+  const bul = ad => ad ? data.tripDefs.find(d => d.name === ad && (!veh || (d.category || 'tir') === (veh.category || 'tir'))) || null : null;
+  return bul(r.aiGuz && irsGuzergahlar()[r.aiGuz]) || irsDefByText(r.aiUrun, veh) || bul(r.aiSefer);
 }
 // Yapay zeka ile bekleyen irsaliyeleri oku; net eşleşenleri cariye işle, kalanları forma öner olarak yaz
 let irsAiBusy = false;
@@ -10386,7 +10405,7 @@ async function irsAiOkuIsle() {
     const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 90000);
     let r;
     try {
-      r = await fetch(c.url + (c.url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(govde), signal: ac.signal });
+      r = await fetch(c.url + (c.url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(Object.assign({ listeler: irsAiListeler() }, govde)), signal: ac.signal });
     } catch (e) {
       if (e && e.name === 'AbortError') throw new Error('Sunucu 90 sn içinde yanıt vermedi (zaman aşımı). Fonksiyon kayıtlarına (Firebase → Functions → Logs) bakın.');
       throw new Error('Yapay zeka adresine ulaşılamadı (' + c.url.replace(/^https?:\/\//, '').slice(0, 50) + '). Adres yanlış, fonksiyon yüklenmemiş ya da CORS izni yok olabilir; ⚙ ile adresi kontrol edin.');
@@ -10423,7 +10442,7 @@ async function irsAiOkuIsle() {
         const no = String(b.numara || '').trim();
         r.aiErr = no ? '' : 'fişten numara okunamadı (' + (b.notlar || 'yanıtta numara yok') + ')';
         r.aiNo = no; r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
-        r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar, b.firma].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
+        r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.gonderen, b.alici, b.notlar, b.firma].filter(Boolean).join(' '); r.aiTutar = num(b.tutar); r.aiSefer = b.sefer || ''; r.aiGuz = irsGuzergah(b);
         let veh = irsFindVehicle(b.plaka);
         const drv = irsFindDriver(b.sofor, veh);
         if (!veh && drv && drv.vehicleId) veh = data.vehicles.find(v => v.id === drv.vehicleId) || null;
@@ -10485,7 +10504,7 @@ async function irsAiFillForm(recs) {
   try { c = JSON.parse(localStorage.getItem('irs-ai-v1') || 'null'); } catch (e) {}
   if (c && c.url && c.key) {
     post = async b64 => {
-      const r = await fetch(c.url + (c.url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ resim: b64, tip: 'image/jpeg' }) });
+      const r = await fetch(c.url + (c.url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(c.key), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ resim: b64, tip: 'image/jpeg', listeler: irsAiListeler() }) });
       const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { throw new Error('Sunucu yanıtı okunamadı (' + r.status + ')'); }
       if (!r.ok) throw new Error((j && (j.hata || j.error)) || ('Sunucu ' + r.status));
       return j;
@@ -10506,7 +10525,7 @@ async function irsAiFillForm(recs) {
       const b = (j && j.belge) || {};
       r.aiErr = String(b.numara || '').trim() ? '' : 'fişten numara okunamadı (' + (b.notlar || 'yanıtta numara yok') + ')';
       r.aiNo = String(b.numara || '').trim(); r.aiFirma = b.firma || ''; r.aiTarih = /^\d{4}-\d\d-\d\d$/.test(b.tarih || '') ? b.tarih : '';
-      r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.notlar, b.firma].filter(Boolean).join(' '); r.aiTutar = num(b.tutar);
+      r.aiPlaka = b.plaka || ''; r.aiSofor = b.sofor || ''; r.aiUrun = [b.urun, b.gonderen, b.alici, b.notlar, b.firma].filter(Boolean).join(' '); r.aiTutar = num(b.tutar); r.aiSefer = b.sefer || ''; r.aiGuz = irsGuzergah(b);
       r.aiRead = true;
       await irsInboxPut(r);
       ok++;
@@ -10690,7 +10709,7 @@ async function renderIrsInbox() {
   const grupDegisti = id => {
     const g = q('irsProcGrp', id).value, def = q('irsProcDef', id);
     document.getElementById('irsDefDl_' + id).innerHTML = irsGrupOptions(g);
-    if (!defFor(def.value, g)) { const t = irsDefByText(byId(id).aiUrun, { category: g }); def.value = t ? t.name : ''; }
+    if (!defFor(def.value, g)) { const t = irsDefOner(byId(id), { category: g }); def.value = t ? t.name : ''; }
     syncPrice(id);
     grupNotu(id);
   };
@@ -10762,6 +10781,7 @@ async function renderIrsInbox() {
     if (irsNoOutsideBooklets(no) && !confirm(IRS_NO_BOOKLET_MSG(no) + '\n\nYine de sefer olarak işlensin mi?')) return;
     const price = priceVal === '' ? null : parseFloat(priceVal);
     const o = { no, date, driver, veh, td, price };
+    irsGuzergahOgren(r, td.name);
     if (irsDuzen && irsDuzen.id === id) {
       if (!data.trips.some(x => x.id === irsDuzen.tripId)) { alert('Sefer bulunamadı, pencereyi kapatıp yeniden açın.'); return; }
       irsSeferGuncelle(o, driver2 ? { no: no + '-2', date, driver: driver2, veh, td, price } : null);
@@ -13180,8 +13200,8 @@ document.getElementById('remList').addEventListener('click', e => {
       return out && out.size < b.size ? out : b;
     } catch (e) { return b; }
   }
-  const metaOf = (rec, upd) => ({ id: rec.id, name: rec.name || '', type: rec.type || '', sharedAt: rec.sharedAt || Date.now(), irsNo: rec.irsNo || '', aiNo: rec.aiNo || '', aiAuto: !!rec.aiAuto, aiFirma: rec.aiFirma || '', aiTarih: rec.aiTarih || '', aiPlaka: rec.aiPlaka || '', aiSofor: rec.aiSofor || '', aiUrun: rec.aiUrun || '', aiTutar: Number(rec.aiTutar) || 0, processed: rec.processed || '', updatedAt: upd });
-  const pick = x => ({ name: x.name || '', type: x.type || '', sharedAt: x.sharedAt || Date.now(), irsNo: x.irsNo || '', aiNo: x.aiNo || '', aiAuto: !!x.aiAuto, aiFirma: x.aiFirma || '', aiTarih: x.aiTarih || '', aiPlaka: x.aiPlaka || '', aiSofor: x.aiSofor || '', aiUrun: x.aiUrun || '', aiTutar: Number(x.aiTutar) || 0, processed: x.processed || '' });
+  const metaOf = (rec, upd) => ({ id: rec.id, name: rec.name || '', type: rec.type || '', sharedAt: rec.sharedAt || Date.now(), irsNo: rec.irsNo || '', aiNo: rec.aiNo || '', aiAuto: !!rec.aiAuto, aiFirma: rec.aiFirma || '', aiTarih: rec.aiTarih || '', aiPlaka: rec.aiPlaka || '', aiSofor: rec.aiSofor || '', aiUrun: rec.aiUrun || '', aiSefer: rec.aiSefer || '', aiGuz: rec.aiGuz || '', aiTutar: Number(rec.aiTutar) || 0, processed: rec.processed || '', updatedAt: upd });
+  const pick = x => ({ name: x.name || '', type: x.type || '', sharedAt: x.sharedAt || Date.now(), irsNo: x.irsNo || '', aiNo: x.aiNo || '', aiAuto: !!x.aiAuto, aiFirma: x.aiFirma || '', aiTarih: x.aiTarih || '', aiPlaka: x.aiPlaka || '', aiSofor: x.aiSofor || '', aiUrun: x.aiUrun || '', aiSefer: x.aiSefer || '', aiGuz: x.aiGuz || '', aiTutar: Number(x.aiTutar) || 0, processed: x.processed || '' });
 
   async function pushRec(id) {
     if (!active) return;
