@@ -7449,9 +7449,10 @@ function tripCategoryOf(trip) {
   return 'tir';
 }
 
-const _fkNormMemo = new Map();
+var _fkNormMemo;   // var: açılışta bu satırdan önce de çağrılabiliyor
 function fkNormName(v) {
   const k = String(v == null ? '' : v);
+  if (!_fkNormMemo) _fkNormMemo = new Map();
   let r = _fkNormMemo.get(k);
   if (r === undefined) {
     r = k.replace(/[ıİIşŞğĞüÜöÖçÇ]/g, c => ({'ı':'i','İ':'i','I':'i','ş':'s','Ş':'s','ğ':'g','Ğ':'g','ü':'u','Ü':'u','ö':'o','Ö':'o','ç':'c','Ç':'c'}[c]))
@@ -10136,7 +10137,7 @@ function ensureIrsInboxModal() {
   ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:calc(100vh - 80px); overflow-y:auto;">
     <div id="irsSabitUst" style="position:sticky; top:-20px; z-index:5; background:var(--surface); margin-top:-20px; padding-top:20px; border-bottom:1px solid #E7EAF0; margin-bottom:8px;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.16</small></h3>
+      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.17</small></h3>
       <span style="display:flex; gap:8px;"><button type="button" id="irsBoyutBtn" onclick="irsBoyutDegistir()">⛶ Büyüt</button><button type="button" id="irsInboxClose">Kapat</button></span>
     </div>
     </div>
@@ -10265,6 +10266,8 @@ function irsFindVehicle(plaka) {
   const p = irsPlateNorm(plaka); if (!p) return null;
   const tam = data.vehicles.find(v => irsPlateNorm(v.name) === p) || null;
   if (tam) return irsAsilArac(tam) || tam;
+  const ogrenilen = data.vehicles.find(v => v.id === irsHatirla('plaka', p));
+  if (ogrenilen) return ogrenilen;
   // Birden fazla benzer araç varsa tahmin edilmez (şoförün kayıtlı aracına bakılır)
   const yakin = data.vehicles.filter(v => irsPlakaYakin(irsPlateNorm(v.name), p));
   return yakin.length === 1 ? yakin[0] : null;
@@ -10284,7 +10287,7 @@ function irsPlakaBirlestir() {
 }
 function irsFindDriver(ad, veh) {
   const n = irsNormTr(ad);
-  return (n && data.drivers.find(d => irsNormTr(d.name) === n)) || (veh && data.drivers.find(d => d.vehicleId === veh.id)) || null;
+  return (n && data.drivers.find(d => irsNormTr(d.name) === n)) || data.drivers.find(d => d.id === irsHatirla('sofor', n)) || (veh && data.drivers.find(d => d.vehicleId === veh.id)) || null;
 }
 function irsFindFirmAcc(firma) {
   const n = irsNormTr(firma); if (n.length < 3) return null;
@@ -10372,19 +10375,32 @@ function irsAiListeler() {
   const tekil = a => Array.from(new Set(a.filter(Boolean)));
   return { soforler: tekil(data.drivers.map(d => d.name)), plakalar: tekil(data.vehicles.map(v => v.name)), seferler: tekil(data.tripDefs.map(t => t.name)) };
 }
-// Güzergah (gönderen > alıcı): elle işlerken seçtiğiniz sefer tanımı bu cihazda hatırlanır
+// Güzergah anahtarı: gönderen > alıcı
 function irsGuzergah(b) { const a = irsNormTr(b.gonderen), z = irsNormTr(b.alici); return a && z ? a + '>' + z : ''; }
-function irsGuzergahlar() { try { return JSON.parse(localStorage.getItem('irsGuzergah')) || {}; } catch (e) { return {}; } }
-function irsGuzergahOgren(r, defAdi) {
-  if (!r.aiGuz || !defAdi) return;
-  const m = irsGuzergahlar(); m[r.aiGuz] = defAdi;
-  try { localStorage.setItem('irsGuzergah', JSON.stringify(m)); } catch (e) {}
+// Elle işlerken yaptığınız düzeltmeler hatırlanır. Kayıtlar data.aiHafiza içinde durur: yedeğe girer, bulutla cihazlar arasında eşitlenir
+function irsHatirla(tur, okunan) {
+  if (!okunan) return null;
+  const k = (data.aiHafiza || []).find(x => x.id === tur + ':' + okunan);
+  return k ? k.deger : null;
+}
+function irsHafizaYaz(tur, okunan, deger) {
+  if (!okunan || !deger) return;
+  if (!Array.isArray(data.aiHafiza)) data.aiHafiza = [];
+  const id = tur + ':' + okunan, k = data.aiHafiza.find(x => x.id === id);
+  if (k) k.deger = deger; else data.aiHafiza.push({ id, deger });
+}
+function irsAiOgren(r, driver, veh, td) {
+  const ad = irsNormTr(r.aiSofor), plaka = irsPlateNorm(r.aiPlaka);
+  // Okunan yazı zaten kayıtlı bir şoför/plaka ise ya da birden fazla şoföre uyuyorsa (ör. yalnız "Mehmet") öğrenilmez
+  if (ad.length >= 3 && !data.drivers.some(d => irsNormTr(d.name) === ad) && data.drivers.filter(d => irsNormTr(d.name).includes(ad)).length < 2) irsHafizaYaz('sofor', ad, driver.id);
+  if (plaka.length >= 5 && !data.vehicles.some(v => irsPlateNorm(v.name) === plaka)) irsHafizaYaz('plaka', plaka, veh.id);
+  irsHafizaYaz('guzergah', r.aiGuz, td.name);
 }
 // Forma önerilecek sefer tanımı: önce sizin önceki seçiminiz, sonra fişteki metin, sonra yapay zekanın önerisi
 function irsDefOner(r, veh) {
   if (!r) return null;
   const bul = ad => ad ? data.tripDefs.find(d => d.name === ad && (!veh || (d.category || 'tir') === (veh.category || 'tir'))) || null : null;
-  return bul(r.aiGuz && irsGuzergahlar()[r.aiGuz]) || irsDefByText(r.aiUrun, veh) || bul(r.aiSefer);
+  return bul(irsHatirla('guzergah', r.aiGuz)) || irsDefByText(r.aiUrun, veh) || bul(r.aiSefer);
 }
 // Yapay zeka ile bekleyen irsaliyeleri oku; net eşleşenleri cariye işle, kalanları forma öner olarak yaz
 let irsAiBusy = false;
@@ -10781,7 +10797,7 @@ async function renderIrsInbox() {
     if (irsNoOutsideBooklets(no) && !confirm(IRS_NO_BOOKLET_MSG(no) + '\n\nYine de sefer olarak işlensin mi?')) return;
     const price = priceVal === '' ? null : parseFloat(priceVal);
     const o = { no, date, driver, veh, td, price };
-    irsGuzergahOgren(r, td.name);
+    irsAiOgren(r, driver, veh, td);
     if (irsDuzen && irsDuzen.id === id) {
       if (!data.trips.some(x => x.id === irsDuzen.tripId)) { alert('Sefer bulunamadı, pencereyi kapatıp yeniden açın.'); return; }
       irsSeferGuncelle(o, driver2 ? { no: no + '-2', date, driver: driver2, veh, td, price } : null);
@@ -12486,7 +12502,7 @@ document.getElementById('remList').addEventListener('click', e => {
   var ADMIN_EMAIL = "uysaltic@gmail.com";   // düzenleyebilen hesap; diğer giriş yapanlar izleyicidir (salt okunur)
   var COL = 'cari';                          // Firestore koleksiyonu (Mazot'un vehicles/fuel koleksiyonlarına dokunmaz)
   var SYNCED_KEY = 'cari-fb-synced-v1';
-  var COLS = ['accounts','reminders','vehicles','fuelLogs','drivers','trips','tripDefs','irsaliyeler','seferSayfalari','taxEntries'];
+  var COLS = ['accounts','reminders','vehicles','fuelLogs','drivers','trips','tripDefs','irsaliyeler','seferSayfalari','taxEntries','aiHafiza'];
   var SKIP = { invoiceFiles: 1, _savedAt: 1, transactions: 1 };
   var IMG_RE = /PolicyImg$/;
   var MAXDOC = 900000;
