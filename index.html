@@ -10087,15 +10087,12 @@ function ensureIrsInboxModal() {
   ov = document.createElement('div');
   ov.className = 'modal-overlay';
   ov.id = 'irsInboxOverlay';
-  ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:92vh; overflow-y:auto;">
+  ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:calc(100vh - 80px); overflow-y:auto;">
+    <div id="irsSabitUst" style="position:sticky; top:-20px; z-index:5; background:var(--surface); margin-top:-20px; padding-top:20px; border-bottom:1px solid #E7EAF0; margin-bottom:8px;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.13</small></h3>
+      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.14</small></h3>
       <span style="display:flex; gap:8px;"><button type="button" id="irsBoyutBtn" onclick="irsBoyutDegistir()">⛶ Büyüt</button><button type="button" id="irsInboxClose">Kapat</button></span>
     </div>
-    <div style="position:sticky; top:0; z-index:5; background:#fff; display:flex; gap:18px; flex-wrap:wrap; align-items:center; padding:6px 0; margin-bottom:8px; font-size:13px;">
-      <label style="display:flex; gap:6px; align-items:center;">🖼 Resim <input type="range" id="irsResimAyar" min="30" max="100" step="1" oninput="irsOlcuAyarla()" style="width:180px;"></label>
-      <label style="display:flex; gap:6px; align-items:center;">📝 Panel <input type="range" id="irsPanelAyar" min="70" max="160" step="5" oninput="irsOlcuAyarla()" style="width:180px;"></label>
-      <button type="button" onclick="irsOlcuAyarla(true)">Sıfırla</button>
     </div>
     <div id="irsGrupSor" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 12px; margin-bottom:10px; border:2px solid #17212F; border-radius:10px;">
       <b style="font-size:14px;">Hangi gruba yazılacak?</b>
@@ -10115,7 +10112,13 @@ function ensureIrsInboxModal() {
     <div id="irsInboxMsg" style="display:none; font-size:12.5px; padding:8px 10px; border-radius:8px; background:#EAF6EF; color:#1D6B4A; margin-bottom:10px;"></div>
     <div id="irsInboxBody"></div>
     <datalist id="irsDrvDl"></datalist><datalist id="irsVehDl"></datalist><datalist id="irsDefDl"></datalist>
-  </div>`;
+  </div>
+    <div id="irsAyarAlt" style="position:fixed; left:0; right:0; bottom:0; display:flex; gap:18px; flex-wrap:wrap; justify-content:center; align-items:center; padding:8px 10px; font-size:13px; background:var(--surface); border-top:1px solid #E7EAF0; box-shadow:0 -2px 10px rgba(16,23,33,0.18);">
+      <label style="display:flex; gap:6px; align-items:center;">🖼 Resim <input type="range" id="irsResimAyar" min="30" max="100" step="1" oninput="irsOlcuAyarla()" style="width:min(180px, 26vw);"></label>
+      <label style="display:flex; gap:6px; align-items:center;">📝 Panel <input type="range" id="irsPanelAyar" min="70" max="160" step="5" oninput="irsOlcuAyarla()" style="width:min(180px, 26vw);"></label>
+      <button type="button" onclick="irsOlcuAyarla(true)">Sıfırla</button>
+    </div>`;
+  ov.style.paddingBottom = '58px';   // alttaki resim/panel ayar çubuğuna yer
   document.body.appendChild(ov);
   ov.querySelector('#irsInboxClose').addEventListener('click', closeIrsInbox);
   ov.querySelector('#irsAiBtn').addEventListener('click', irsAiOkuIsle);
@@ -10139,8 +10142,8 @@ function irsBoyutDegistir() {
   box.dataset.buyuk = buyuk ? '1' : '';
   box.style.width = buyuk ? '100vw' : '1240px';
   box.style.maxWidth = buyuk ? '100vw' : '97vw';
-  box.style.height = buyuk ? '100vh' : '';
-  box.style.maxHeight = buyuk ? '100vh' : '92vh';
+  box.style.height = buyuk ? 'calc(100vh - 58px)' : '';
+  box.style.maxHeight = buyuk ? 'calc(100vh - 58px)' : 'calc(100vh - 80px)';
   box.style.borderRadius = buyuk ? '0' : '';
   document.getElementById('irsBoyutBtn').textContent = buyuk ? '🗗 Küçült' : '⛶ Büyüt';
 }
