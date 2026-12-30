@@ -1834,10 +1834,47 @@ function stampChanged() {
   _recSnap = snap;
 }
 function resetRecSnap() { _recSnap = null; stampChanged(); }
+// ---- Hafıza tasarrufu: görseller tarayıcı hafızasına sıkı paketlenir (yaklaşık 2,5 kat az yer, kayıpsız) ----
+const PACK_MARK = '~p15~';
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64VAL = {}; for (let i = 0; i < 64; i++) B64VAL[B64[i]] = i;
+const packCache = new Map();
+function packValue(k, v) {
+  if (typeof v !== 'string' || v.length < 500 || !v.startsWith('data:')) return v;
+  const hit = packCache.get(v); if (hit) return hit;
+  const at = v.indexOf(';base64,'); if (at < 0) return v;
+  const body = v.slice(at + 8);
+  if (!/^[A-Za-z0-9+\/]*={0,2}$/.test(body)) return v;
+  const clean = body.replace(/=+$/, '');
+  const out = []; let acc = 0, bits = 0;
+  for (let i = 0; i < clean.length; i++) {
+    acc = (acc << 6) | B64VAL[clean[i]]; bits += 6;
+    if (bits >= 15) { bits -= 15; out.push(String.fromCharCode(0x100 + (acc >> bits))); acc &= (1 << bits) - 1; }
+  }
+  if (bits) out.push(String.fromCharCode(0x100 + (acc << (15 - bits))));
+  const packed = PACK_MARK + v.slice(0, at + 8) + '|' + clean.length + '|' + (body.length - clean.length) + '|' + out.join('');
+  packCache.set(v, packed);
+  return packed;
+}
+function unpackValue(k, v) {
+  if (typeof v !== 'string' || !v.startsWith(PACK_MARK)) return v;
+  const p = v.slice(PACK_MARK.length).split('|');
+  const head = p[0], len = +p[1], pad = +p[2], s = p[3];
+  const out = []; let acc = 0, bits = 0;
+  for (let i = 0; i < s.length && out.length < len; i++) {
+    acc = (acc << 15) | (s.charCodeAt(i) - 0x100); bits += 15;
+    while (bits >= 6 && out.length < len) { bits -= 6; out.push(B64[(acc >> bits) & 63]); }
+    acc &= (1 << bits) - 1;
+  }
+  const full = head + out.join('') + '='.repeat(pad);
+  packCache.set(full, v);
+  return full;
+}
+
 function load() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) data = Object.assign({ accounts: [], transactions: {}, reminders: [], vehicles: [], fuelLogs: [], drivers: [], trips: [], tripDefs: [], irsaliyeler: [], seferSayfalari: [], genelSeferPageName: 'Genel', taxEntries: [], txTypeOptions: ['Normal', 'Masraf', 'Resmi', 'İcra', 'Avans'], payMethodOptions: ['Nakit', 'Havale/EFT', 'Çek', 'Senet', 'Kredi Kartı'], kasaEntries: [] }, JSON.parse(raw));
+    if (raw) data = Object.assign({ accounts: [], transactions: {}, reminders: [], vehicles: [], fuelLogs: [], drivers: [], trips: [], tripDefs: [], irsaliyeler: [], seferSayfalari: [], genelSeferPageName: 'Genel', taxEntries: [], txTypeOptions: ['Normal', 'Masraf', 'Resmi', 'İcra', 'Avans'], payMethodOptions: ['Nakit', 'Havale/EFT', 'Çek', 'Senet', 'Kredi Kartı'], kasaEntries: [] }, JSON.parse(raw, unpackValue));
   } catch (e) { /* bozuk veri, sıfırdan başla */ }
   const migrations = [migrateLegacyFuelData, migrateTripTxDescriptions, migrateTripDefsLowercase, migrateRefreshAllTripTx, migrateTripDefsUppercase, migrateTxTypeOptions, migratePayMethodOptions];
   migrations.concat([resetRecSnap]).forEach(fn => {
@@ -1867,7 +1904,7 @@ function save() {
   let ok = true;
   stampChanged();
   data._savedAt = Date.now();   // iki cihaz birleştirilirken hangi verinin daha yeni olduğunu anlamak için
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data, packValue)); }
   catch (e) {
     console.error('Kayıt hatası', e);
     ok = false;
@@ -10137,7 +10174,7 @@ function ensureIrsInboxModal() {
   ov.innerHTML = `<div class="modal-box" style="width:1240px; max-width:97vw; max-height:calc(100vh - 80px); overflow-y:auto;">
     <div id="irsSabitUst" style="position:sticky; top:-20px; z-index:5; background:var(--surface); margin-top:-20px; padding-top:20px; border-bottom:1px solid #E7EAF0; margin-bottom:8px;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.19</small></h3>
+      <h3 style="margin:0;">📥 Gelen irsaliyeler <small style="font-weight:400; color:#8A96A8; font-size:11px;">sürüm 21.20</small></h3>
       <span style="display:flex; gap:8px;"><button type="button" id="irsBoyutBtn" onclick="irsBoyutDegistir()">⛶ Büyüt</button><button type="button" id="irsInboxClose">Kapat</button></span>
     </div>
     </div>
